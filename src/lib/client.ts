@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import type { Candidate, LatLon, PlanEvent, PlanRequest, Place } from "./types";
+import type { Candidate, LatLon, Place } from "./types";
 
 /** localStorage-backed state that survives app restarts (spec 3.5). */
 export function useStored<T>(key: string, initial: T, sanitize: (v: unknown) => T = (v) => v as T) {
@@ -48,34 +48,6 @@ const subscribeOnline = (cb: () => void) => {
   };
 };
 export const useOnline = () => useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
-
-/** Streams NDJSON plan events from the server. */
-export async function streamPlan(req: PlanRequest, signal: AbortSignal, onEvent: (e: PlanEvent) => void) {
-  const res = await fetch("/api/plan", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(req),
-    signal,
-  });
-  if (!res.ok || !res.body) {
-    const j = await res.json().catch(() => ({}));
-    throw new Error(j.error ?? "Server nicht erreichbar");
-  }
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buf = "";
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buf += decoder.decode(value, { stream: true });
-    let nl: number;
-    while ((nl = buf.indexOf("\n")) >= 0) {
-      const line = buf.slice(0, nl).trim();
-      buf = buf.slice(nl + 1);
-      if (line) onEvent(JSON.parse(line));
-    }
-  }
-}
 
 export function getPosition(): Promise<LatLon> {
   return new Promise((resolve, reject) => {

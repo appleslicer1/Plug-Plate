@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { cached } from "../db";
+import { UserFacingError } from "../errors";
 import type { Coord } from "../geo";
 import type { OsmElement } from "../osm";
 import type { RouteResult, Services, TableResult } from "../planner";
@@ -7,7 +8,6 @@ import type { LatLon, Place } from "../types";
 
 const UA = "PlugPlate/1.0 (+https://github.com/appleslicer1/Plug-Plate)";
 
-export class UserFacingError extends Error {}
 
 const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 32);
 const fmt = (p: LatLon) => `${p.lon.toFixed(5)},${p.lat.toFixed(5)}`;

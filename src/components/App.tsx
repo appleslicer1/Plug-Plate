@@ -8,11 +8,12 @@ import ChargeTimer from "./ChargeTimer";
 import FilterSheet from "./FilterSheet";
 import { DetailView, ResultCard } from "./Results";
 import SearchPanel, { MY_LOCATION, type SearchValue, type When } from "./SearchPanel";
-import { deviceId, fmtDuration, fmtKm, getPosition, haptic, speak, streamPlan, useOnline, useStored } from "@/lib/client";
+import { deviceId, fmtDuration, fmtKm, getPosition, haptic, speak, useOnline, useStored } from "@/lib/client";
+import { UserFacingError } from "@/lib/errors";
 import { effort, sortCandidates } from "@/lib/rank";
 import { CONNECTORS, DEFAULT_SETTINGS, sanitizeSettings, SORTS } from "@/lib/settings";
 import { spokenCandidate } from "@/lib/text";
-import type { Candidate, ChargingStation, EmptyReason, FilterSettings, LatLon, Place, RouteInfo, SortKey } from "@/lib/types";
+import type { Candidate, ChargingStation, EmptyReason, FilterSettings, LatLon, PlanEvent, Place, RouteInfo, SortKey } from "@/lib/types";
 
 const MapView = dynamic(() => import("./MapView"), { ssr: false, loading: () => <div className="map" /> });
 
@@ -135,7 +136,37 @@ export default function App() {
       const acc: Snapshot = { key, at: Date.now(), stations: [], candidates: [] };
       const merged = new Map<string, Candidate>();
       try {
-        await streamPlan(
+        // The planner runs on the device (loaded on demand) so map data is fetched with the user's own quota.
+        const [{ plan }, { browserServices }] = await Promise.all([import("@/lib/planner"), import("@/lib/services/browser")]);
+        const handle = (e: PlanEvent) => {
+          switch (e.type) {
+            case "route":
+              setRoute(e.route);
+              acc.route = e.route;
+              break;
+            case "progress":
+              setStep(e.step);
+              break;
+            case "stations":
+              setStations(e.stations);
+              acc.stations = e.stations;
+              break;
+            case "candidates":
+              for (const c of e.candidates) {
+                const prev = merged.get(c.restaurant.id);
+                if (!prev || effort(c) < effort(prev)) merged.set(c.restaurant.id, c);
+              }
+              setFound(new Map(merged));
+              break;
+            case "empty":
+              setEmpty(e.reason);
+              break;
+            case "error":
+              setError(e.message);
+              break;
+          }
+        };
+        for await (const e of plan(
           {
             start,
             destination: s.destination,
@@ -144,52 +175,32 @@ export default function App() {
             mealTime: when.mode === "meal" ? t : undefined,
             settings: cfg,
           },
-          ctrl.signal,
-          (e) => {
-            if (ctrl.signal.aborted) return;
-            switch (e.type) {
-              case "route":
-                setRoute(e.route);
-                acc.route = e.route;
-                break;
-              case "progress":
-                setStep(e.step);
-                break;
-              case "stations":
-                setStations(e.stations);
-                acc.stations = e.stations;
-                break;
-              case "candidates":
-                for (const c of e.candidates) {
-                  const prev = merged.get(c.restaurant.id);
-                  if (!prev || effort(c) < effort(prev)) merged.set(c.restaurant.id, c);
-                }
-                setFound(new Map(merged));
-                break;
-              case "empty":
-                setEmpty(e.reason);
-                break;
-              case "error":
-                setError(e.message);
-                break;
-            }
-          },
-        );
+          browserServices,
+        )) {
+          if (ctrl.signal.aborted) return;
+          handle(e);
+        }
         if (!ctrl.signal.aborted) {
           acc.candidates = [...merged.values()];
           if (acc.candidates.length) setSnapshot(acc);
           haptic(15);
         }
       } catch (e) {
-        if ((e as Error).name === "AbortError") return;
-        if (snapshot && snapshot.key === key) {
+        if (ctrl.signal.aborted) return;
+        if (snapshot && snapshot.key === key && !navigator.onLine) {
           setRoute(snapshot.route);
           setStations(snapshot.stations);
           setFound(new Map(snapshot.candidates.map((c) => [c.restaurant.id, c])));
           setStaleAt(snapshot.at);
           setError("Keine Verbindung. Du siehst die letzten Ergebnisse.");
         } else {
-          setError(navigator.onLine ? "Der Server antwortet gerade nicht. Bitte nochmal versuchen." : "Keine Internetverbindung.");
+          setError(
+            !navigator.onLine
+              ? "Keine Internetverbindung."
+              : e instanceof UserFacingError
+                ? e.message
+                : "Da ist etwas schiefgelaufen. Bitte nochmal versuchen.",
+          );
         }
       } finally {
         if (!ctrl.signal.aborted) setLoading(false);

@@ -27,7 +27,7 @@ Auf dem iPhone: Seite in Safari öffnen → Teilen → **Zum Home-Bildschirm**.
 | Datenbank | Neon Postgres: Favoriten pro Gerät + Cache für API-Antworten (Tabellen werden automatisch angelegt) |
 | Hosting | Vercel |
 
-Die Kernlogik (`src/lib/planner.ts`) hängt nur am Interface `Services` und ist mit Mock-Diensten getestet.
+Die Kernlogik (`src/lib/planner.ts`) hängt nur am Interface `Services` und ist mit Mock-Diensten getestet. Sie läuft **auf dem Gerät**: Overpass wird direkt vom iPhone abgefragt (eigenes Kontingent statt geteilter Server-IP), Routing läuft über `/api/osrm` (mit Neon-Cache), `/api/overpass` ist der Fallback mit Query-Whitelist.
 
 ### Abweichungen von der Spec (`LadeGenuss_Spec.md`)
 

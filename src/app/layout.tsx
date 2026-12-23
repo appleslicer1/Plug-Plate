@@ -4,7 +4,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Plug & Plate",
-  description: "Ladepause sinnvoll nutzen – Restaurants zu Fuß an Schnellladern entlang deiner Route.",
+  description: "Ladepausen sinnvoll nutzen – Restaurants zu Fuß an Schnellladern entlang deiner Route.",
   applicationName: "Plug & Plate",
   appleWebApp: { capable: true, title: "Plug & Plate", statusBarStyle: "black-translucent" },
   formatDetection: { telephone: false },

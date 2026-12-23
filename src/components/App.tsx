@@ -455,8 +455,8 @@ export default function App() {
   } else {
     header = (
       <div className="home-head">
-        <h1>Einfach nur Hunger?</h1>
-        <p className="muted">Ladepause sinnvoll nutzen – gut essen nebenan.</p>
+        <h1>Hunger?</h1>
+        <p className="muted">Ladepausen sinnvoll nutzen</p>
       </div>
     );
     body = (

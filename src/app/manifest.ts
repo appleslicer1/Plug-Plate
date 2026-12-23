@@ -4,7 +4,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Plug & Plate",
     short_name: "Plug & Plate",
-    description: "Ladepause sinnvoll nutzen – Restaurants zu Fuß an Schnellladern entlang deiner Route.",
+    description: "Ladepausen sinnvoll nutzen – Restaurants zu Fuß an Schnellladern entlang deiner Route.",
     start_url: "/",
     display: "standalone",
     orientation: "portrait",

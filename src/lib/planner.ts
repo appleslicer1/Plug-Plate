@@ -214,8 +214,8 @@ export async function* plan(req: PlanRequest, svc: Services, now = new Date()): 
     return;
   }
 
-  // With a cuisine chosen, ask Google for matching places along the whole route first, so chargers
-  // next to them are kept even if they are not among the closest ones to the route.
+  // With a cuisine chosen, search the restaurants along the route first and only keep chargers within
+  // walking distance of them. This needs no further Google calls around the chargers.
   let googleFailed: string | undefined;
   let along: Restaurant[] = [];
   if (route && s.cuisines.length && svc.googleRestaurantsAlongRoute) {
@@ -233,14 +233,14 @@ export async function* plan(req: PlanRequest, svc: Services, now = new Date()): 
 
   // Coarse prefilter: straight-line distance to the route.
   const routeThin = route ? thin(route.coords, 2000) : [];
-  const withDist = stations.map((st) => ({
-    st,
-    dist: route ? nearestIndex(routeThin, st).distance : haversine(req.start, st),
-    nearAlong: along.some((r) => haversine(r, st) <= s.maxWalkMeters),
-  }));
-  stations = withDist
-    .filter((x) => x.dist <= radius * 1.2)
-    .sort((a, b) => Number(b.nearAlong) - Number(a.nearAlong) || a.dist - b.dist)
+  const withDist = stations
+    .map((st) => ({ st, dist: route ? nearestIndex(routeThin, st).distance : haversine(req.start, st) }))
+    .filter((x) => x.dist <= radius * 1.2);
+  const nearAlong = withDist.filter((x) => along.some((r) => haversine(r, x.st) <= s.maxWalkMeters));
+  // Restaurant-first only works if the chosen places have a charger nearby; otherwise search around chargers.
+  const restaurantFirst = nearAlong.length > 0;
+  stations = (restaurantFirst ? nearAlong : withDist)
+    .sort((a, b) => a.dist - b.dist)
     .slice(0, MAX_STATIONS)
     .map((x) => x.st);
 
@@ -293,13 +293,10 @@ export async function* plan(req: PlanRequest, svc: Services, now = new Date()): 
 
   // 4. Restaurants within walking radius of the remaining chargers.
   yield { type: "progress", step: "Restaurants suchen" };
-  let restaurants: Restaurant[] | undefined;
-  if (svc.googleRestaurants && !googleFailed) {
+  let restaurants: Restaurant[] | undefined = restaurantFirst ? [] : undefined;
+  if (svc.googleRestaurants && !googleFailed && !restaurantFirst) {
     try {
-      // Search around chargers with known matches first: their neighbours are the most likely to fit too.
-      const near = (st: LatLon) => along.some((r) => haversine(r, st) <= s.maxWalkMeters);
-      const ordered = [...withDrive.filter(near), ...withDrive.filter((st) => !near(st))];
-      restaurants = await svc.googleRestaurants(googleCenters(ordered), s.maxWalkMeters + GOOGLE_CLUSTER_M, s.cuisines);
+      restaurants = await svc.googleRestaurants(googleCenters(withDrive), s.maxWalkMeters + GOOGLE_CLUSTER_M, s.cuisines);
     } catch (e) {
       googleFailed = googleMessage(e);
     }

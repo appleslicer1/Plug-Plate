@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { haversine } from "./geo";
 import type { OsmElement } from "./osm";
 import { googleCenters, MAX_STATIONS, plan, routeSections, sortCandidates, stationMatches, type Services } from "./planner";
@@ -172,16 +172,25 @@ describe("plan with Google restaurants", () => {
     expect(events.find((e) => e.type === "empty")).toMatchObject({ reason: { code: "filtered" } });
   });
 
-  it("keeps chargers next to Google hits along the route even beyond the closest chargers", async () => {
+  it("searches the cuisine along the route first and only checks chargers next to those hits", async () => {
     const onRoute = Array.from({ length: MAX_STATIONS }, (_, i) => station(100 + i, 51.0, 12.05 + i * 0.006));
     const offRoute = station(1, 51.03, 12.25);
     const inn = { ...google, id: "google/inn", name: "Wirtshaus Schwarzer Bock", lat: 51.031, lon: 12.25 };
-    const svc = {
-      ...mock([...onRoute, offRoute], []),
-      googleRestaurants: async () => [],
-      googleRestaurantsAlongRoute: async () => [inn],
-    };
-    expect(names(await collect(svc, { cuisines: ["german"] }))).toEqual(["Wirtshaus Schwarzer Bock"]);
+    const nearbySearch = vi.fn(async () => []);
+    const svc = { ...mock([...onRoute, offRoute], []), googleRestaurants: nearbySearch, googleRestaurantsAlongRoute: async () => [inn] };
+    const events = await collect(svc, { cuisines: ["german"] });
+    expect(names(events)).toEqual(["Wirtshaus Schwarzer Bock"]);
+    const checked = events.find((e) => e.type === "stations");
+    expect(checked?.type === "stations" && checked.stations.map((x) => x.lat)).toEqual([51.03]);
+    expect(nearbySearch).not.toHaveBeenCalled();
+  });
+
+  it("searches around chargers when no hit along the route has a charger nearby", async () => {
+    const far = { ...google, id: "google/far", lat: 51.5, lon: 13 };
+    const nearbySearch = vi.fn(async () => [google]);
+    const svc = { ...mock([S1], []), googleRestaurants: nearbySearch, googleRestaurantsAlongRoute: async () => [far] };
+    expect(names(await collect(svc, { cuisines: ["german"] }))).toEqual(["Gasthof Krone"]);
+    expect(nearbySearch).toHaveBeenCalledOnce();
   });
 
   it("spreads Google searches over the whole trip", () => {

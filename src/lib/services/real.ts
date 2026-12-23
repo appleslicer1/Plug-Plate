@@ -22,27 +22,32 @@ async function getJson(url: string, init?: RequestInit, timeoutMs = 20000) {
   return res.json();
 }
 
-// Other public instances were broken or blocked during testing (Dec 2026); retry the main one instead.
-const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass-api.de/api/interpreter"];
+// overpass-api.de answers overload with an immediate 502/429 that clears within seconds, so it is retried
+// after short pauses. Other public instances were often broken (Dec 2026) and only serve as a last resort.
+const OVERPASS: { url: string; waitMs: number; timeoutMs: number }[] = [
+  { url: "https://overpass-api.de/api/interpreter", waitMs: 0, timeoutMs: 15000 },
+  { url: "https://overpass-api.de/api/interpreter", waitMs: 1000, timeoutMs: 15000 },
+  { url: "https://overpass.private.coffee/api/interpreter", waitMs: 0, timeoutMs: 10000 },
+  { url: "https://overpass-api.de/api/interpreter", waitMs: 2500, timeoutMs: 15000 },
+];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function overpass(query: string): Promise<OsmElement[]> {
   return cached(`op:${hash(query)}`, 7 * 24 * 3600, async () => {
-    for (const [i, url] of OVERPASS.entries()) {
+    for (const { url, waitMs, timeoutMs } of OVERPASS) {
+      if (waitMs) await sleep(waitMs);
       try {
         const json = await getJson(
           url,
           { method: "POST", body: new URLSearchParams({ data: query }), headers: { "Content-Type": "application/x-www-form-urlencoded" } },
-          25000,
+          timeoutMs,
         );
         if (!Array.isArray(json.elements)) throw new Error(`overpass: ${json.remark ?? "no elements"}`);
         if (json.remark && /runtime error|timed out/i.test(json.remark)) throw new Error(`overpass: ${json.remark}`);
         return json.elements as OsmElement[];
       } catch (e) {
         console.warn(`overpass ${url} failed`, (e as Error).message);
-        // Rate limited: give the slot a moment before retrying.
-        if ((e as { status?: number }).status === 429 && i === 0) await sleep(1500);
       }
     }
     throw new UserFacingError("Der Kartendienst ist gerade überlastet. Bitte gleich nochmal versuchen.");

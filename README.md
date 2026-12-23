@@ -13,7 +13,8 @@ Web-App (PWA) fürs iPhone: Findet Restaurants, die man während eines Schnellla
 - Mit Google Places (optional): Restaurants kommen aus Google Maps inkl. Bewertung, aktueller Öffnungszeiten und Filter „Bewertung ab …“; dauerhaft oder vorübergehend geschlossene Orte werden ausgeblendet. Ohne Google oder bei Google-Fehlern (z. B. Kontingent aufgebraucht) wird automatisch OpenStreetMap genutzt und ein Hinweis angezeigt.
 - „Deutsch“ zeigt nur urige deutsche Lokale: Restaurants mit deutscher/regionaler Küche oder klassischem Gasthausnamen (Gasthof, Wirtshaus, Zum …), keine Imbisse oder Ketten
 - In OpenStreetMap als nicht mehr in Betrieb oder durchgehend geschlossen markierte Restaurants werden nicht angezeigt, unabhängig vom Öffnungszeitenfilter
-- **Weitere Restaurants suchen** wiederholt die Suche mit bis zu 300 m mehr Fußweg (maximal 1.000 m) und übernimmt das neue Limit in die Filter
+- **Genauer suchen** wiederholt die Suche bei Google feiner: Routen mit Essensart in ca. 12-km-Abschnitten (max. 20 Abfragen), sonst doppelt so viele Orte (16). Ohne Google-Anbindung erweitert der Button stattdessen den Fußweg um 300 m (max. 1.000 m)
+- Die Fußweg-Kachel im Detail öffnet den Fußweg von der Ladesäule zum Restaurant direkt in Google Maps
 - Autofahrt in Google Maps über die Ladesäule zum Ziel; Fußweg zum Restaurant separat
 - Leere Ergebnisse werden erklärt, mit Ein-Tipp-Vorschlag (z. B. „20 min erlauben“)
 - Hell/Dunkel, VoiceOver-Texte, große Tap-Flächen, Offline-Hinweis mit letzten Ergebnissen
@@ -33,7 +34,7 @@ Auf dem iPhone: Seite in Safari öffnen → Teilen → **Zum Home-Bildschirm**.
 | Datenbank | Neon Postgres: Favoriten pro Gerät + Cache für API-Antworten (Tabellen werden automatisch angelegt) |
 | Hosting | Vercel |
 
-Die Kernlogik (`src/lib/planner.ts`) hängt nur am Interface `Services` und ist mit Mock-Diensten getestet. Sie läuft **auf dem Gerät**: Overpass wird direkt vom iPhone abgefragt (eigenes Kontingent statt geteilter Server-IP), Routing läuft über `/api/osrm` (mit Neon-Cache), `/api/overpass` ist der Fallback mit Query-Whitelist.
+Die Kernlogik (`src/lib/planner.ts`) hängt nur am Interface `Services` und ist mit Mock-Diensten getestet. Sie läuft **auf dem Gerät**: Overpass läuft zuerst über `/api/overpass` (Query-Whitelist, Neon-Cache, meist ~1 s), nur bei Fehlern direkt vom Gerät; Routing läuft über `/api/osrm` (mit Neon-Cache). Bei Routen mit Essensart startet die Google-Suche parallel zur Ladesäulensuche.
 
 ### Google-Karte aktivieren
 

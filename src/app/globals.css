@@ -416,14 +416,6 @@ a {
   padding: 0 6px;
   font-weight: 500;
 }
-.btn-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-.btn-row > :only-child {
-  grid-column: 1 / -1;
-}
 
 /* ---------- Segmented & chips ---------- */
 .segmented {
@@ -829,6 +821,24 @@ a {
 .tile span {
   font-size: 14px;
   color: var(--label2);
+}
+.tile-link {
+  outline: 1px solid var(--accent-soft);
+}
+.tile-link:active {
+  opacity: 0.7;
+}
+.tile-link small {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.tile-link small svg {
+  color: inherit;
 }
 .timeline {
   list-style: none;

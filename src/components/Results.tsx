@@ -179,14 +179,23 @@ export function DetailView({
           <strong>{nearby ? `${c.detourMinutes} min` : c.detourMinutes === 0 ? "0 min" : `+${c.detourMinutes} min`}</strong>
           <span>{nearby ? "Fahrt" : "Umweg gesamt"}</span>
         </div>
-        <div className="tile">
+        <a
+          className="tile tile-link"
+          href={googleMapsWalkUrl(c)}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`Fußweg in Google Maps: ${c.walkMinutes} Minuten, ${c.walkMeters} Meter`}
+        >
           <Footprints size={26} aria-hidden="true" />
           <strong>{c.walkMinutes} min</strong>
           <span>
             {c.walkEstimated ? "ca. " : ""}
             {c.walkMeters} m
           </span>
-        </div>
+          <small>
+            Google Maps <ArrowUpRight size={12} aria-hidden="true" />
+          </small>
+        </a>
         <div className="tile">
           <Zap size={26} aria-hidden="true" />
           <strong>{c.station.maxPowerKW ? `${c.station.maxPowerKW} kW` : "? kW"}</strong>
@@ -217,16 +226,11 @@ export function DetailView({
       <a className="primary-btn" href={googleMapsDriveUrl(c, destination, waypoints, start)} target="_blank" rel="noopener noreferrer">
         <Navigation size={24} /> Fahrt in Google Maps
       </a>
-      <div className="btn-row">
-        <a className="secondary-btn" href={googleMapsWalkUrl(c)} target="_blank" rel="noopener noreferrer">
-          <Footprints size={22} /> Fußweg
+      {c.restaurant.phone && (
+        <a className="secondary-btn" href={`tel:${c.restaurant.phone.replace(/[^+\d]/g, "")}`}>
+          <Phone size={22} /> Anrufen
         </a>
-        {c.restaurant.phone && (
-          <a className="secondary-btn" href={`tel:${c.restaurant.phone.replace(/[^+\d]/g, "")}`}>
-            <Phone size={22} /> Anrufen
-          </a>
-        )}
-      </div>
+      )}
 
       <div className="group pad station-info">
         <div className="field-label">Ladesäule</div>

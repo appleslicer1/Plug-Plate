@@ -10,6 +10,7 @@ import SearchPanel, { MY_LOCATION, type SearchValue, type When } from "./SearchP
 import { deviceId, fmtDuration, fmtKm, getPosition, haptic, speak, useOnline, useStored } from "@/lib/client";
 import { UserFacingError } from "@/lib/errors";
 import { googleMapsKey } from "@/lib/google-maps";
+import { googlePlacesEnabled } from "@/lib/google-place-client";
 import { effort, sortCandidates } from "@/lib/rank";
 import { CONNECTORS, cuisineInfo, DEFAULT_SETTINGS, MAX_WALK_METERS, QUICK_CUISINES, sanitizeSettings, SORTS } from "@/lib/settings";
 import { spokenCandidate } from "@/lib/text";
@@ -18,7 +19,7 @@ import type { Candidate, ChargingStation, Cuisine, EmptyReason, FilterSettings, 
 const MapView = dynamic(() => import("./MapView"), { ssr: false, loading: () => <div className="map" /> });
 const GoogleMapView = dynamic(() => import("./GoogleMapView"), { ssr: false, loading: () => <div className="map" /> });
 const googleMapsMapId = process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID?.trim();
-type Search = SearchValue & { nearby: boolean };
+type Search = SearchValue & { nearby: boolean; precise?: boolean };
 type Snapshot = { key: string; at: number; route?: RouteInfo; stations: ChargingStation[]; candidates: Candidate[] };
 
 /** Google content (rating, hours) may only be cached for the session, never stored permanently. */
@@ -187,6 +188,7 @@ export default function App() {
             departure: when.mode === "depart" ? t : undefined,
             mealTime: when.mode === "meal" ? t : undefined,
             settings: cfg,
+            precise: s.precise,
           },
           browserServices,
         )) {
@@ -434,7 +436,29 @@ export default function App() {
             <ResultCard key={c.id} c={c} nearby={search.nearby} favorite={isFav(c)} onOpen={() => select(c.id)} />
           ))}
         </div>
-        {!loading && !error && stations.length > 0 && nextWalkMeters > settings.maxWalkMeters && (
+        {!loading && !error && stations.length > 0 && googlePlacesEnabled && !search.precise && (
+          <button
+            type="button"
+            className="secondary-btn more-restaurants"
+            onClick={() => {
+              haptic();
+              const precise = { ...search, precise: true };
+              setSearch(precise);
+              runWithSettings(precise, settings);
+            }}
+          >
+            <Search size={20} aria-hidden="true" />
+            <span>
+              Genauer suchen
+              <small>
+                {!search.nearby && settings.cuisines.length
+                  ? "Route in kürzeren Abschnitten durchsuchen"
+                  : "Doppelt so viele Orte bei Google abfragen"}
+              </small>
+            </span>
+          </button>
+        )}
+        {!loading && !error && stations.length > 0 && !googlePlacesEnabled && nextWalkMeters > settings.maxWalkMeters && (
           <button
             type="button"
             className="secondary-btn more-restaurants"

@@ -95,6 +95,8 @@ export type PlanRequest = {
   departure?: string;
   mealTime?: string;
   settings: FilterSettings;
+  /** Search Google in finer steps (more calls) for more and better matches. */
+  precise?: boolean;
 };
 
 export type RouteInfo = {

@@ -49,12 +49,14 @@ const GOOGLE_CLUSTER_M = 200;
 const ROUTE_POLYLINE_POINTS = 120;
 const ROUTE_MAX_CUISINES = 2;
 // Google returns at most 20 places per call, so sections must be short enough to cover all good inns.
-const ROUTE_SECTION_M = 30000;
-const ROUTE_MAX_CALLS = 8;
+// The "precise" search (user asked for more) uses shorter sections and more calls.
+const ROUTE_SECTION_M = { normal: 30000, precise: 12000 };
+const ROUTE_MAX_CALLS = { normal: 8, precise: 20 };
+const NEARBY_PER_CALL = 8;
 
 /** Splits a route into short, slightly overlapping sections, skipping the very start and end of long trips. */
-export function routeSections(coords: Coord[], distanceM: number, max = ROUTE_MAX_CALLS): Coord[][] {
-  const n = Math.min(max, Math.max(1, Math.round(distanceM / ROUTE_SECTION_M)));
+export function routeSections(coords: Coord[], distanceM: number, max = ROUTE_MAX_CALLS.normal, sectionM = ROUTE_SECTION_M.normal): Coord[][] {
+  const n = Math.min(max, Math.max(1, Math.round(distanceM / sectionM)));
   if (n === 1) return [thin(coords, ROUTE_POLYLINE_POINTS)];
   const size = 0.9 / n;
   return Array.from({ length: n }, (_, i) => {
@@ -202,6 +204,25 @@ export async function* plan(req: PlanRequest, svc: Services, now = new Date()): 
     radius = Math.min(25000, Math.max(2000, Math.max(5, s.maxDetourMinutes) * 800));
     area = `around:${radius},${r5(req.start.lat)},${r5(req.start.lon)}`;
   }
+  // With a cuisine chosen, search the restaurants along the route first (in parallel to the chargers)
+  // and only keep chargers within walking distance of them. This needs no Google calls around chargers.
+  const mode = req.precise ? "precise" : "normal";
+  let googleFailed: string | undefined;
+  let alongSearch: Promise<Restaurant[]> = Promise.resolve([]);
+  if (route && s.cuisines.length && svc.googleRestaurantsAlongRoute) {
+    const search = svc.googleRestaurantsAlongRoute.bind(svc);
+    const cuisines = s.cuisines.slice(0, ROUTE_MAX_CUISINES);
+    // Google favours the big cities at both ends, so long routes are searched in sections.
+    const sections = routeSections(route.coords, route.distanceM, Math.floor(ROUTE_MAX_CALLS[mode] / cuisines.length), ROUTE_SECTION_M[mode]);
+    alongSearch = Promise.all(sections.map((part) => search(part, cuisines))).then(
+      (parts) => parts.flat().filter((r) => restaurantMatches(r, s)),
+      (e) => {
+        googleFailed = googleMessage(e);
+        return [];
+      },
+    );
+  }
+
   const seen = new Set<string>();
   let stations = (await svc.overpass(stationQuery(s, area)))
     .map(parseStation)
@@ -214,22 +235,7 @@ export async function* plan(req: PlanRequest, svc: Services, now = new Date()): 
     return;
   }
 
-  // With a cuisine chosen, search the restaurants along the route first and only keep chargers within
-  // walking distance of them. This needs no further Google calls around the chargers.
-  let googleFailed: string | undefined;
-  let along: Restaurant[] = [];
-  if (route && s.cuisines.length && svc.googleRestaurantsAlongRoute) {
-    const search = svc.googleRestaurantsAlongRoute.bind(svc);
-    const cuisines = s.cuisines.slice(0, ROUTE_MAX_CUISINES);
-    try {
-      // Google favours the big cities at both ends, so long routes are searched in sections.
-      const sections = routeSections(route.coords, route.distanceM, Math.floor(ROUTE_MAX_CALLS / cuisines.length));
-      const parts = await Promise.all(sections.map((part) => search(part, cuisines)));
-      along = parts.flat().filter((r) => restaurantMatches(r, s));
-    } catch (e) {
-      googleFailed = googleMessage(e);
-    }
-  }
+  const along = await alongSearch;
 
   // Coarse prefilter: straight-line distance to the route.
   const routeThin = route ? thin(route.coords, 2000) : [];
@@ -296,7 +302,14 @@ export async function* plan(req: PlanRequest, svc: Services, now = new Date()): 
   let restaurants: Restaurant[] | undefined = restaurantFirst ? [] : undefined;
   if (svc.googleRestaurants && !googleFailed && !restaurantFirst) {
     try {
-      restaurants = await svc.googleRestaurants(googleCenters(withDrive), s.maxWalkMeters + GOOGLE_CLUSTER_M, s.cuisines);
+      const nearbySearch = svc.googleRestaurants.bind(svc);
+      const centers = googleCenters(withDrive, req.precise ? GOOGLE_MAX_CENTERS * 2 : GOOGLE_MAX_CENTERS);
+      const chunks = Array.from({ length: Math.ceil(centers.length / NEARBY_PER_CALL) }, (_, i) =>
+        centers.slice(i * NEARBY_PER_CALL, (i + 1) * NEARBY_PER_CALL),
+      );
+      restaurants = (
+        await Promise.all(chunks.map((c) => nearbySearch(c, s.maxWalkMeters + GOOGLE_CLUSTER_M, s.cuisines)))
+      ).flat();
     } catch (e) {
       googleFailed = googleMessage(e);
     }

@@ -25,31 +25,37 @@ async function api<T>(path: string, body: unknown, timeoutMs = 30000): Promise<T
   return json as T;
 }
 
-/** Ask Overpass from the device first: every phone has its own rate limit, unlike a shared server IP. */
+/**
+ * Ask Overpass through our server first: it caches results and answers in about a second, while
+ * overpass-api.de often rejects or stalls requests from phones. Direct access is only the fallback.
+ */
 async function overpass(query: string): Promise<OsmElement[]> {
   const hit = memory.get(query);
   if (hit) return hit;
-  let elements: OsmElement[] | undefined;
-  for (let attempt = 0; attempt < 3 && !elements; attempt++) {
-    if (attempt) await new Promise((r) => setTimeout(r, 1200 * attempt));
-    try {
-      const res = await fetch(OVERPASS_DIRECT, {
-        method: "POST",
-        body: new URLSearchParams({ data: query }),
-        // overpass-api.de rejects requests that carry a Referer header (HTTP 406).
-        referrerPolicy: "no-referrer",
-        signal: AbortSignal.timeout(20000),
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (Array.isArray(json.elements) && !/runtime error|timed out/i.test(json.remark ?? "")) elements = json.elements;
-      }
-    } catch {}
+  let elements: OsmElement[];
+  try {
+    elements = (await api<{ elements: OsmElement[] }>("/api/overpass", { query }, 30000)).elements;
+  } catch (e) {
+    elements = await overpassDirect(query).catch(() => {
+      throw e;
+    });
   }
-  elements ??= (await api<{ elements: OsmElement[] }>("/api/overpass", { query }, 60000)).elements;
   if (memory.size > 30) memory.delete(memory.keys().next().value!);
   memory.set(query, elements);
   return elements;
+}
+
+async function overpassDirect(query: string): Promise<OsmElement[]> {
+  const res = await fetch(OVERPASS_DIRECT, {
+    method: "POST",
+    body: new URLSearchParams({ data: query }),
+    // overpass-api.de rejects requests that carry a Referer header (HTTP 406).
+    referrerPolicy: "no-referrer",
+    signal: AbortSignal.timeout(20000),
+  });
+  const json = res.ok ? await res.json() : undefined;
+  if (!Array.isArray(json?.elements) || /runtime error|timed out/i.test(json.remark ?? "")) throw new Error("overpass");
+  return json.elements;
 }
 
 // In-memory only: Google content must not be stored permanently.

@@ -193,6 +193,28 @@ describe("plan with Google restaurants", () => {
     expect(nearbySearch).toHaveBeenCalledOnce();
   });
 
+  it("searches the route in shorter sections when asked for a precise search", async () => {
+    const calls = async (precise: boolean) => {
+      const along = vi.fn(async () => [google]);
+      const svc = { ...mock([S1], []), googleRestaurantsAlongRoute: along };
+      const events: PlanEvent[] = [];
+      const settings = { ...DEFAULT_SETTINGS, cuisines: ["german" as const] };
+      for await (const e of plan({ start: A, destination: B, settings, precise }, svc, NOW)) events.push(e);
+      expect(names(events)).toEqual(["Gasthof Krone"]);
+      return along.mock.calls.length;
+    };
+    expect(await calls(true)).toBeGreaterThan(await calls(false));
+  });
+
+  it("falls back with a notice when the search along the route fails", async () => {
+    const svc = {
+      ...mock([S1], [R_NEAR]),
+      googleRestaurantsAlongRoute: async () => { throw new Error("Das Google-Kontingent ist aufgebraucht."); },
+    };
+    const failing = await collect(svc, { cuisines: ["other"] });
+    expect(failing.find((e) => e.type === "notice")).toMatchObject({ message: expect.stringContaining("Kontingent") });
+  });
+
   it("spreads Google searches over the whole trip", () => {
     const st = (lon: number, driveMin: number) => ({ lat: 51, lon, driveMin });
     // Sorted by detour: many good chargers at the start, one at the end of the trip.

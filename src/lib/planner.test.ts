@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { haversine } from "./geo";
 import type { OsmElement } from "./osm";
-import { plan, sortCandidates, stationMatches, type Services } from "./planner";
+import { googleCenters, MAX_STATIONS, plan, sortCandidates, stationMatches, type Services } from "./planner";
 import { DEFAULT_SETTINGS } from "./settings";
 import type { Candidate, FilterSettings, LatLon, PlanEvent, Restaurant } from "./types";
 
@@ -170,6 +170,25 @@ describe("plan with Google restaurants", () => {
     const events = await collect(svc, { minRating: 4.5 });
     expect(names(events)).toEqual([]);
     expect(events.find((e) => e.type === "empty")).toMatchObject({ reason: { code: "filtered" } });
+  });
+
+  it("keeps chargers next to Google hits along the route even beyond the closest chargers", async () => {
+    const onRoute = Array.from({ length: MAX_STATIONS }, (_, i) => station(100 + i, 51.0, 12.05 + i * 0.006));
+    const offRoute = station(1, 51.03, 12.25);
+    const inn = { ...google, id: "google/inn", name: "Wirtshaus Schwarzer Bock", lat: 51.031, lon: 12.25 };
+    const svc = {
+      ...mock([...onRoute, offRoute], []),
+      googleRestaurants: async () => [],
+      googleRestaurantsAlongRoute: async () => [inn],
+    };
+    expect(names(await collect(svc, { cuisines: ["german"] }))).toEqual(["Wirtshaus Schwarzer Bock"]);
+  });
+
+  it("spreads Google searches over the whole trip", () => {
+    const st = (lon: number, driveMin: number) => ({ lat: 51, lon, driveMin });
+    // Sorted by detour: many good chargers at the start, one at the end of the trip.
+    const stations = [st(12.0, 1), st(12.01, 2), st(12.02, 3), st(12.03, 4), st(12.9, 120)];
+    expect(googleCenters(stations, 2)).toEqual([{ lat: 51, lon: 12.0 }, { lat: 51, lon: 12.9 }]);
   });
 
   it("falls back to OpenStreetMap with a notice when Google fails", async () => {

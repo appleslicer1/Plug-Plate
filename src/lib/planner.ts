@@ -8,6 +8,7 @@ export { effort, sortCandidates } from "./rank";
 import type {
   Candidate,
   ChargingStation,
+  Cuisine,
   EmptyReason,
   FilterSettings,
   LatLon,
@@ -33,7 +34,9 @@ export interface Services {
   table(points: LatLon[], profile: "car" | "foot", sources: number[], destinations: number[]): Promise<TableResult>;
   overpass(query: string): Promise<OsmElement[]>;
   /** Restaurants from Google Places; when missing or failing, OpenStreetMap is used. */
-  googleRestaurants?(centers: LatLon[], radiusM: number): Promise<Restaurant[]>;
+  googleRestaurants?(centers: LatLon[], radiusM: number, cuisines: Cuisine[]): Promise<Restaurant[]>;
+  /** Restaurants of the chosen cuisines anywhere along the route (Google "search along route"). */
+  googleRestaurantsAlongRoute?(route: Coord[], cuisines: Cuisine[]): Promise<Restaurant[]>;
 }
 
 export const MAX_STATIONS = 60;
@@ -43,6 +46,7 @@ const WALK_DETOUR_FACTOR = 1.3;
 const WALK_SPEED_MPS = 1.3;
 export const GOOGLE_MAX_CENTERS = 8;
 const GOOGLE_CLUSTER_M = 200;
+const ROUTE_POLYLINE_POINTS = 300;
 
 const SOCKET_TAG: Record<string, string> = {
   ccs2: "socket:type2_combo",
@@ -66,17 +70,27 @@ export function restaurantQuery(stations: LatLon[], radiusM: number): string {
 
 /**
  * Groups nearby chargers so one Google search covers them (search radius grows by the cluster size).
- * Chargers are expected sorted by preference; only the best clusters are searched to cap costs.
+ * Chargers are expected sorted by detour. To cap costs only `max` clusters are searched: the best one
+ * per section of the trip first (so long routes are covered end to end), then the remaining best ones.
  */
-export function googleCenters(stations: LatLon[], max = GOOGLE_MAX_CENTERS): LatLon[] {
-  const centers: LatLon[] = [];
-  for (const s of stations) {
-    if (centers.some((c) => haversine(c, s) <= GOOGLE_CLUSTER_M)) continue;
-    centers.push({ lat: s.lat, lon: s.lon });
-    if (centers.length >= max) break;
+export function googleCenters(stations: (LatLon & { driveMin?: number })[], max = GOOGLE_MAX_CENTERS): LatLon[] {
+  const clusters: (LatLon & { driveMin?: number })[] = [];
+  for (const s of stations) if (!clusters.some((c) => haversine(c, s) <= GOOGLE_CLUSTER_M)) clusters.push(s);
+  const span = Math.max(0, ...clusters.map((c) => c.driveMin ?? 0));
+  const picked = new Set<number>();
+  if (span > 0) {
+    const sections = new Map<number, number>();
+    clusters.forEach((c, i) => {
+      const section = Math.min(max - 1, Math.floor(((c.driveMin ?? 0) / span) * max));
+      if (!sections.has(section)) sections.set(section, i);
+    });
+    sections.forEach((i) => picked.add(i));
   }
-  return centers;
+  for (let i = 0; i < clusters.length && picked.size < max; i++) picked.add(i);
+  return [...picked].sort((a, b) => a - b).map((i) => ({ lat: clusters[i].lat, lon: clusters[i].lon }));
 }
+
+const googleMessage = (e: unknown) => (e instanceof Error && e.message ? e.message : "Google Maps ist gerade nicht erreichbar.");
 
 /** Accepts a charger if connector and power fit. Unknown power is fine for DC plugs (always fast). */
 export function stationMatches(s: ChargingStation, settings: FilterSettings): boolean {
@@ -184,15 +198,29 @@ export async function* plan(req: PlanRequest, svc: Services, now = new Date()): 
     return;
   }
 
+  // With a cuisine chosen, ask Google for matching places along the whole route first, so chargers
+  // next to them are kept even if they are not among the closest ones to the route.
+  let googleFailed: string | undefined;
+  let along: Restaurant[] = [];
+  if (route && s.cuisines.length && svc.googleRestaurantsAlongRoute) {
+    try {
+      along = (await svc.googleRestaurantsAlongRoute(thin(route.coords, ROUTE_POLYLINE_POINTS), s.cuisines.slice(0, 3)))
+        .filter((r) => restaurantMatches(r, s));
+    } catch (e) {
+      googleFailed = googleMessage(e);
+    }
+  }
+
   // Coarse prefilter: straight-line distance to the route.
   const routeThin = route ? thin(route.coords, 2000) : [];
   const withDist = stations.map((st) => ({
     st,
     dist: route ? nearestIndex(routeThin, st).distance : haversine(req.start, st),
+    nearAlong: along.some((r) => haversine(r, st) <= s.maxWalkMeters),
   }));
   stations = withDist
     .filter((x) => x.dist <= radius * 1.2)
-    .sort((a, b) => a.dist - b.dist)
+    .sort((a, b) => Number(b.nearAlong) - Number(a.nearAlong) || a.dist - b.dist)
     .slice(0, MAX_STATIONS)
     .map((x) => x.st);
 
@@ -246,20 +274,19 @@ export async function* plan(req: PlanRequest, svc: Services, now = new Date()): 
   // 4. Restaurants within walking radius of the remaining chargers.
   yield { type: "progress", step: "Restaurants suchen" };
   let restaurants: Restaurant[] | undefined;
-  if (svc.googleRestaurants) {
+  if (svc.googleRestaurants && !googleFailed) {
     try {
-      restaurants = await svc.googleRestaurants(googleCenters(withDrive), s.maxWalkMeters + GOOGLE_CLUSTER_M);
+      restaurants = await svc.googleRestaurants(googleCenters(withDrive), s.maxWalkMeters + GOOGLE_CLUSTER_M, s.cuisines);
     } catch (e) {
-      const why = e instanceof Error && e.message ? e.message : "Google Maps ist gerade nicht erreichbar.";
-      yield { type: "notice", message: `${why} Restaurants kommen deshalb aus OpenStreetMap.` };
+      googleFailed = googleMessage(e);
     }
   }
+  if (googleFailed) yield { type: "notice", message: `${googleFailed} Restaurants kommen deshalb aus OpenStreetMap.` };
   if (!restaurants) {
-    const rSeen = new Set<string>();
-    restaurants = (await svc.overpass(restaurantQuery(withDrive, s.maxWalkMeters)))
-      .map(parseRestaurant)
-      .filter((x): x is Restaurant => !!x && !rSeen.has(x.id) && !!rSeen.add(x.id));
+    restaurants = (await svc.overpass(restaurantQuery(withDrive, s.maxWalkMeters))).flatMap((el) => parseRestaurant(el) ?? []);
   }
+  const rSeen = new Set<string>();
+  restaurants = [...along, ...restaurants].filter((x) => !rSeen.has(x.id) && !!rSeen.add(x.id));
   if (restaurants.length === 0) {
     yield { type: "empty", reason: emptyReason("noRestaurants", s, nearby) };
     yield { type: "done" };

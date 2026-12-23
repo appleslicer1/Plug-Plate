@@ -243,17 +243,95 @@ export function placeToRestaurant(place: GooglePlace): Restaurant | undefined {
   };
 }
 
-/** Restaurants around each center via Places Nearby Search; closed places are dropped. */
-export async function searchGoogleRestaurants(
-  centers: LatLon[],
-  radiusM: number,
+const SNACK_TYPES = ["fast_food_restaurant", "hamburger_restaurant", "sandwich_shop", "meal_takeaway", "cafe", "coffee_shop", "bakery"];
+const FOREIGN_TYPES = [
+  "italian_restaurant", "pizza_restaurant", "chinese_restaurant", "japanese_restaurant", "sushi_restaurant", "thai_restaurant",
+  "vietnamese_restaurant", "indian_restaurant", "greek_restaurant", "turkish_restaurant", "mexican_restaurant", "middle_eastern_restaurant",
+];
+const CUISINE_TYPES: Record<Cuisine, string[]> = {
+  german: ["restaurant"],
+  italian: ["italian_restaurant", "pizza_restaurant"],
+  pizza: ["pizza_restaurant"],
+  burger: ["hamburger_restaurant", "fast_food_restaurant"],
+  fast_food: ["fast_food_restaurant", "hamburger_restaurant", "sandwich_shop"],
+  asian: ["chinese_restaurant", "japanese_restaurant", "sushi_restaurant", "thai_restaurant", "vietnamese_restaurant", "ramen_restaurant", "indonesian_restaurant"],
+  turkish: ["turkish_restaurant", "middle_eastern_restaurant"],
+  greek: ["greek_restaurant"],
+  indian: ["indian_restaurant"],
+  mexican: ["mexican_restaurant"],
+  cafe: ["cafe", "coffee_shop"],
+  other: ["restaurant"],
+};
+const CUISINE_QUERY: Record<Cuisine, string> = {
+  german: "Gasthaus Wirtshaus deutsche Küche",
+  italian: "italienisches Restaurant",
+  pizza: "Pizzeria",
+  burger: "Burger",
+  fast_food: "Fast Food",
+  asian: "asiatisches Restaurant",
+  turkish: "türkisches Restaurant",
+  greek: "griechisches Restaurant",
+  indian: "indisches Restaurant",
+  mexican: "mexikanisches Restaurant",
+  cafe: "Café",
+  other: "Restaurant",
+};
+export const MAX_ROUTE_CUISINES = 3;
+
+/** Narrows the Google search to the chosen cuisines so the 20 results are not used up by unrelated places. */
+export function nearbyTypes(cuisines: Cuisine[]): { includedTypes: string[]; excludedPrimaryTypes?: string[] } {
+  if (!cuisines.length) return { includedTypes: ["restaurant", "fast_food_restaurant", "cafe", "coffee_shop"] };
+  const includedTypes = [...new Set(cuisines.flatMap((c) => CUISINE_TYPES[c]))];
+  // Only traditional sit-down German places are wanted, so skip snack bars and foreign cuisines.
+  if (cuisines.length === 1 && cuisines[0] === "german") return { includedTypes, excludedPrimaryTypes: [...SNACK_TYPES, ...FOREIGN_TYPES] };
+  return { includedTypes };
+}
+
+function collect(responses: unknown[]): Restaurant[] {
+  const out = new Map<string, Restaurant>();
+  for (const body of responses) {
+    for (const place of ((body as { places?: GooglePlace[] } | null)?.places ?? [])) {
+      const r = placeToRestaurant(place);
+      if (r && !out.has(r.id)) out.set(r.id, r);
+    }
+  }
+  return [...out.values()];
+}
+
+/** Restaurants of the chosen cuisines along a route (Text Search "search along route"). */
+export async function searchGoogleAlongRoute(
+  encodedPolyline: string,
+  cuisines: Cuisine[],
   apiKey = process.env.GOOGLE_PLACES_API_KEY,
 ): Promise<Restaurant[]> {
   if (!apiKey) throw new GooglePlaceError("not_configured");
   const responses = await Promise.all(
+    cuisines.slice(0, MAX_ROUTE_CUISINES).map((c) =>
+      callGoogle(ENDPOINT, NEARBY_FIELDS, {
+        textQuery: CUISINE_QUERY[c],
+        languageCode: "de",
+        regionCode: "de",
+        pageSize: 20,
+        searchAlongRouteParameters: { polyline: { encodedPolyline } },
+      }, apiKey),
+    ),
+  );
+  return collect(responses);
+}
+
+/** Restaurants around each center via Places Nearby Search; closed places are dropped. */
+export async function searchGoogleRestaurants(
+  centers: LatLon[],
+  radiusM: number,
+  cuisines: Cuisine[] = [],
+  apiKey = process.env.GOOGLE_PLACES_API_KEY,
+): Promise<Restaurant[]> {
+  if (!apiKey) throw new GooglePlaceError("not_configured");
+  const types = nearbyTypes(cuisines);
+  const responses = await Promise.all(
     centers.map((c) =>
       callGoogle(NEARBY_ENDPOINT, NEARBY_FIELDS, {
-        includedTypes: ["restaurant", "fast_food_restaurant", "cafe", "coffee_shop"],
+        ...types,
         maxResultCount: 20,
         rankPreference: "DISTANCE",
         languageCode: "de",
@@ -262,12 +340,5 @@ export async function searchGoogleRestaurants(
       }, apiKey),
     ),
   );
-  const out = new Map<string, Restaurant>();
-  for (const body of responses) {
-    for (const place of (body?.places ?? []) as GooglePlace[]) {
-      const r = placeToRestaurant(place);
-      if (r && !out.has(r.id)) out.set(r.id, r);
-    }
-  }
-  return [...out.values()];
+  return collect(responses);
 }

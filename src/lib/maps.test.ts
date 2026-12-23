@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { googleMapsDriveUrl, googleMapsRestaurantUrl, googleMapsWalkUrl } from "./maps";
+import { encodePolyline } from "./geo";
 import type { ChargingStation, Restaurant } from "./types";
 
 const start = { lat: 51, lon: 12, label: "Start" };
@@ -45,5 +46,11 @@ describe("Google Maps links", () => {
     expect(url.origin + url.pathname).toBe("https://www.google.com/maps/search/");
     expect(url.searchParams.get("query")).toBe("Café & Bistro, Hauptstraße 5, Leipzig");
     expect(new URL(googleMapsRestaurantUrl(restaurant)).searchParams.get("query")).toBe("Café & Bistro, 51.001000,12.250000");
+  });
+});
+
+describe("encodePolyline", () => {
+  it("matches Google's reference example", () => {
+    expect(encodePolyline([[-120.2, 38.5], [-120.95, 40.7], [-126.453, 43.252]])).toBe("_p~iF~ps|U_ulLnnqC_mqNvxq`@");
   });
 });

@@ -2,7 +2,8 @@ import { UserFacingError } from "../errors";
 import { googlePlacesEnabled, GooglePlaceLookupError } from "../google-place-client";
 import type { OsmElement } from "../osm";
 import type { RouteResult, Services, TableResult } from "../planner";
-import type { LatLon, Restaurant } from "../types";
+import { encodePolyline, type Coord } from "../geo";
+import type { Cuisine, LatLon, Restaurant } from "../types";
 
 const OVERPASS_DIRECT = "https://overpass-api.de/api/interpreter";
 const memory = new Map<string, OsmElement[]>();
@@ -54,8 +55,8 @@ async function overpass(query: string): Promise<OsmElement[]> {
 // In-memory only: Google content must not be stored permanently.
 const googleMemory = new Map<string, Restaurant[]>();
 
-async function googleRestaurants(centers: LatLon[], radiusM: number): Promise<Restaurant[]> {
-  const key = JSON.stringify([centers, radiusM]);
+async function googleSearch(payload: Record<string, unknown>): Promise<Restaurant[]> {
+  const key = JSON.stringify(payload);
   const hit = googleMemory.get(key);
   if (hit) return hit;
   let res: Response;
@@ -63,7 +64,7 @@ async function googleRestaurants(centers: LatLon[], radiusM: number): Promise<Re
     res = await fetch("/api/google-restaurants", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ centers, radius: radiusM }),
+      body: key,
       signal: AbortSignal.timeout(20000),
     });
   } catch {
@@ -83,5 +84,10 @@ export const browserServices: Services = {
   table: (points, profile, sources, destinations) =>
     api<TableResult>("/api/osrm", { kind: "table", points, profile, sources, destinations }),
   overpass,
-  ...(googlePlacesEnabled ? { googleRestaurants } : {}),
+  ...(googlePlacesEnabled
+    ? {
+        googleRestaurants: (centers: LatLon[], radius: number, cuisines: Cuisine[]) => googleSearch({ centers, radius, cuisines }),
+        googleRestaurantsAlongRoute: (route: Coord[], cuisines: Cuisine[]) => googleSearch({ polyline: encodePolyline(route), cuisines }),
+      }
+    : {}),
 };

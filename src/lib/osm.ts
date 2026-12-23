@@ -66,7 +66,7 @@ const GERMAN_CUISINES = new Set([
 ]);
 const TRADITIONAL_NAME =
   /gasthaus|gasthof|gaststätte|gaststube|wirtshaus|wirtschaft|brauhaus|brauerei|bräu|stüberl|stube|ratskeller|keller|schänke|schenke|biergarten|hütte|krug|(^|[\s-])alm($|[\s-])|^(zum|zur|zu den)\s/i;
-const FOREIGN_NAME = /pizz|sushi|döner|doner|kebab|asia|china|thai|wok|burger|taco|curry|indian|griech|hellas|olymp|akropolis|italia|trattoria|osteria/i;
+const FOREIGN_NAME = /pizz|sushi|döner|doner|kebab|asia|china|thai|wok|burger|taco|curry|indian|griech|hellas|olymp|akropolis|italia|trattoria|osteria|ristorante|taverne|mediterran|nostrum|balkan|dalmatien/i;
 
 const CUISINE_MAP: Record<string, Cuisine> = {
   italian: "italian",
@@ -98,7 +98,8 @@ const CUISINE_MAP: Record<string, Cuisine> = {
 };
 
 /** Classic inn names ("Gasthof …", "Zum …") that are not foreign cuisine. */
-export const looksTraditionalGerman = (name: string) => TRADITIONAL_NAME.test(name) && !FOREIGN_NAME.test(name);
+export const looksForeign = (name: string) => FOREIGN_NAME.test(name);
+export const looksTraditionalGerman = (name: string) => TRADITIONAL_NAME.test(name) && !looksForeign(name);
 
 const DIET_KEYS: Diet[] = ["vegan", "vegetarian", "gluten_free", "lactose_free", "halal", "kosher"];
 const FORMER_AMENITY_KEYS = ["disused:amenity", "abandoned:amenity", "was:amenity"];

@@ -86,6 +86,8 @@ describe("placeToRestaurant", () => {
     });
     expect(placeToRestaurant(place({ displayName: { text: "Pizzeria Roma" }, types: ["pizza_restaurant", "restaurant"] }))?.cuisines).toEqual(["pizza"]);
     expect(placeToRestaurant(place({ types: ["german_restaurant", "fast_food_restaurant"] }))?.cuisines).toEqual(["fast_food"]);
+    expect(placeToRestaurant(place({ types: ["asian_restaurant", "german_restaurant"] }))?.cuisines).toEqual(["asian"]);
+    expect(placeToRestaurant(place({ displayName: { text: "Mare Nostrum im Gasthaus zum Lamm" }, types: ["german_restaurant"] }))?.cuisines).toEqual(["other"]);
   });
   it("drops places Google marks as closed", () => {
     expect(placeToRestaurant(place({ businessStatus: "CLOSED_PERMANENTLY" }))).toBeUndefined();

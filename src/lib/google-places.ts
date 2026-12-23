@@ -1,5 +1,5 @@
 import { haversine } from "./geo";
-import { looksTraditionalGerman } from "./osm";
+import { looksForeign, looksTraditionalGerman } from "./osm";
 import type { Cuisine, GooglePlaceInfo, LatLon, Restaurant } from "./types";
 
 export type { GooglePlaceInfo } from "./types";
@@ -223,8 +223,9 @@ export function placeToRestaurant(place: GooglePlace): Restaurant | undefined {
   const types = place.types ?? [];
   const cuisines = new Set<Cuisine>();
   for (const t of [place.primaryType ?? "", ...types]) if (TYPE_CUISINE[t]) cuisines.add(TYPE_CUISINE[t]);
-  // "Deutsch" means traditional sit-down inns, not snack bars.
-  if (cuisines.has("german") && (place.primaryType === "fast_food_restaurant" || cuisines.has("fast_food"))) cuisines.delete("german");
+  // "Deutsch" means traditional sit-down inns: no snack bars and no places that also serve a foreign cuisine.
+  const foreign = [...cuisines].some((c) => c !== "german" && c !== "cafe") || looksForeign(name);
+  if (cuisines.has("german") && (place.primaryType === "fast_food_restaurant" || foreign)) cuisines.delete("german");
   if (cuisines.size === 0 && types.includes("restaurant") && looksTraditionalGerman(name)) cuisines.add("german");
   if (cuisines.size === 0) cuisines.add("other");
   return {

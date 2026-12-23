@@ -234,7 +234,8 @@ export function placeToRestaurant(place: GooglePlace): Restaurant | undefined {
     lon,
     name,
     address: place.shortFormattedAddress,
-    cuisines: [...cuisines],
+    // The first cuisine is shown on the card, so a café that is also an inn shows up as the inn.
+    cuisines: [...cuisines].sort((x, y) => Number(x === "cafe") - Number(y === "cafe")),
     diets: [],
     dietsNo: [],
     openingHours: googleHoursToOsm(place.currentOpeningHours ?? place.regularOpeningHours),

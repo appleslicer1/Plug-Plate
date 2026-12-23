@@ -171,27 +171,47 @@ const TYPE_CUISINE: Record<string, Cuisine> = {
 };
 
 const OSM_DAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
-const hhmm = (t: Time) => `${String(t.hour ?? 0).padStart(2, "0")}:${String(t.minute ?? 0).padStart(2, "0")}`;
+const DAY_MIN = 1440;
+const WEEK_MIN = 7 * DAY_MIN;
+const minuteOfWeek = (t: Time) => (t.day ?? 0) * DAY_MIN + (t.hour ?? 0) * 60 + (t.minute ?? 0);
+const clock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
-/** Converts Google opening periods to an OSM opening_hours string so the existing evaluation applies. */
+/**
+ * Converts Google opening periods to an OSM opening_hours string so the existing evaluation applies.
+ * Periods spanning midnight or several days are split per weekday.
+ */
 export function googleHoursToOsm(hours?: Hours): string | undefined {
   const periods = hours?.periods;
   if (!periods?.length) return undefined;
   if (periods.some((p) => p.open && !p.close)) return "24/7";
-  const byDay = new Map<number, string[]>();
+  const byDay = new Map<number, [number, number][]>();
   for (const { open, close } of periods) {
     if (open?.day === undefined || close?.day === undefined) continue;
-    const from = hhmm(open);
-    let to = hhmm(close);
-    const span = (close.day - open.day + 7) % 7;
-    if (span > 1 || (span === 1 && to > from) || (span === 1 && to === "00:00")) to = "24:00";
-    byDay.set(open.day, [...(byDay.get(open.day) ?? []), `${from}-${to}`]);
+    const start = minuteOfWeek(open);
+    let end = minuteOfWeek(close);
+    // Google's 7-day windows end at 23:59; treat that as midnight.
+    if (end % DAY_MIN === DAY_MIN - 1) end += 1;
+    if (end <= start) end += WEEK_MIN;
+    for (let from = start; from < end; from = (Math.floor(from / DAY_MIN) + 1) * DAY_MIN) {
+      const dayStart = Math.floor(from / DAY_MIN) * DAY_MIN;
+      const to = Math.min(end, dayStart + DAY_MIN);
+      const day = (dayStart / DAY_MIN) % 7;
+      byDay.set(day, [...(byDay.get(day) ?? []), [from - dayStart, to - dayStart]]);
+    }
   }
   if (!byDay.size) return undefined;
-  return [1, 2, 3, 4, 5, 6, 0]
-    .filter((d) => byDay.has(d))
-    .map((d) => `${OSM_DAYS[d]} ${byDay.get(d)!.join(",")}`)
-    .join("; ");
+  const days = [1, 2, 3, 4, 5, 6, 0].filter((d) => byDay.has(d)).map((d) => {
+    const ranges = byDay.get(d)!.sort((x, y) => x[0] - y[0]);
+    const merged: [number, number][] = [];
+    for (const r of ranges) {
+      const last = merged.at(-1);
+      if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
+      else merged.push([...r]);
+    }
+    return { d, text: merged.map(([f, t]) => `${clock(f)}-${clock(t)}`).join(",") };
+  });
+  if (days.length === 7 && days.every((x) => x.text === "00:00-24:00")) return "24/7";
+  return days.map((x) => `${OSM_DAYS[x.d]} ${x.text}`).join("; ");
 }
 
 export function placeToRestaurant(place: GooglePlace): Restaurant | undefined {

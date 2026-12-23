@@ -66,10 +66,12 @@ describe("googleHoursToOsm", () => {
       { open: t(1, 17), close: t(1, 22) },
       { open: t(5, 18), close: t(6, 2) },
       { open: t(0, 10), close: t(1, 0) },
-    ] })).toBe("Mo 11:30-14:00,17:00-22:00; Fr 18:00-02:00; Su 10:00-24:00");
+    ] })).toBe("Mo 11:30-14:00,17:00-22:00; Fr 18:00-24:00; Sa 00:00-02:00; Su 10:00-24:00");
   });
   it("handles always open and missing hours", () => {
     expect(googleHoursToOsm({ periods: [{ open: t(0, 0) }] })).toBe("24/7");
+    // Google's current hours for 24h places: one period over the whole 7-day window.
+    expect(googleHoursToOsm({ periods: [{ open: t(3, 0), close: t(2, 23, 59) }] })).toBe("24/7");
     expect(googleHoursToOsm(undefined)).toBeUndefined();
   });
 });

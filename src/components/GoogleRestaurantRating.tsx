@@ -2,10 +2,10 @@
 
 import { Clock, RotateCw, Star } from "lucide-react";
 import { useEffect, useState } from "react";
+import { fetchGooglePlace, fmtRating, GooglePlaceLookupError, googlePlacesEnabled, hasGooglePlace } from "@/lib/google-place-client";
 import type { GooglePlaceErrorCode, GooglePlaceInfo } from "@/lib/google-places";
 import type { Restaurant } from "@/lib/types";
 
-const enabled = process.env.NEXT_PUBLIC_GOOGLE_PLACES_ENABLED === "true";
 const RETRYABLE: (GooglePlaceErrorCode | undefined)[] = ["rate_limited", "unavailable", undefined];
 
 type State =
@@ -14,33 +14,22 @@ type State =
   | { status: "empty" }
   | { status: "error"; message: string; code?: GooglePlaceErrorCode };
 
-const fmtRating = (n: number) => n.toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 function GooglePlaceResult({ restaurant, onRetry }: { restaurant: Restaurant; onRetry: () => void }) {
   const [state, setState] = useState<State>({ status: "loading" });
 
   useEffect(() => {
-    const ctrl = new AbortController();
-    const { name, address, lat, lon } = restaurant;
-    fetch("/api/google-place", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, address, lat, lon }),
-      signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(15000)]),
-    })
-      .then(async (res) => {
-        const body = await res.json().catch(() => null);
-        if (!res.ok) {
-          setState({ status: "error", code: body?.code, message: body?.error ?? "Google-Daten konnten gerade nicht geladen werden." });
-        } else {
-          setState(body?.place ? { status: "ready", place: body.place } : { status: "empty" });
-        }
-      })
-      .catch(() => {
-        if (ctrl.signal.aborted) return;
-        setState({ status: "error", message: navigator.onLine ? "Google-Daten konnten gerade nicht geladen werden." : "Du bist offline." });
-      });
-    return () => ctrl.abort();
+    let active = true;
+    fetchGooglePlace(restaurant)
+      .then((place) => active && setState(place ? { status: "ready", place } : { status: "empty" }))
+      .catch((e) => active && setState({
+        status: "error",
+        message: e instanceof Error ? e.message : "Google-Daten konnten gerade nicht geladen werden.",
+        code: e instanceof GooglePlaceLookupError ? e.code : undefined,
+      }));
+    return () => {
+      active = false;
+    };
   }, [restaurant]);
 
   if (state.status === "loading") return <p className="muted" role="status">Google-Daten werden geladen …</p>;
@@ -90,8 +79,8 @@ function GooglePlaceResult({ restaurant, onRetry }: { restaurant: Restaurant; on
 }
 
 export default function GoogleRestaurantRating({ restaurant }: { restaurant: Restaurant }) {
-  const [attempt, setAttempt] = useState(0);
-  if (!enabled) return null;
+  const [attempt, setAttempt] = useState(() => (hasGooglePlace(restaurant) ? 1 : 0));
+  if (!googlePlacesEnabled) return null;
   return (
     <section className="restaurant-rating" aria-label="Google-Infos zum Restaurant">
       {attempt === 0 ? (

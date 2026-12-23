@@ -11,17 +11,19 @@ import { deviceId, fmtDuration, fmtKm, getPosition, haptic, speak, useOnline, us
 import { UserFacingError } from "@/lib/errors";
 import { googleMapsKey } from "@/lib/google-maps";
 import { effort, sortCandidates } from "@/lib/rank";
-import { CONNECTORS, cuisineInfo, DEFAULT_SETTINGS, MAX_WALK_METERS, sanitizeSettings, SORTS } from "@/lib/settings";
+import { CONNECTORS, cuisineInfo, DEFAULT_SETTINGS, MAX_WALK_METERS, QUICK_CUISINES, sanitizeSettings, SORTS } from "@/lib/settings";
 import { spokenCandidate } from "@/lib/text";
 import type { Candidate, ChargingStation, Cuisine, EmptyReason, FilterSettings, LatLon, PlanEvent, Place, RouteInfo, SortKey } from "@/lib/types";
 
 const MapView = dynamic(() => import("./MapView"), { ssr: false, loading: () => <div className="map" /> });
 const GoogleMapView = dynamic(() => import("./GoogleMapView"), { ssr: false, loading: () => <div className="map" /> });
 const googleMapsMapId = process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID?.trim();
-const QUICK_CUISINES = ["german", "asian", "fast_food", "cafe"] as const satisfies readonly Cuisine[];
-
 type Search = SearchValue & { nearby: boolean };
 type Snapshot = { key: string; at: number; route?: RouteInfo; stations: ChargingStation[]; candidates: Candidate[] };
+
+/** Google content (rating, hours) may only be cached for the session, never stored permanently. */
+const withoutGoogle = (c: Candidate): Candidate =>
+  c.restaurant.google ? { ...c, restaurant: { ...c.restaurant, google: undefined } } : c;
 
 const searchKey = (s: Search, settings: FilterSettings) =>
   JSON.stringify([s.nearby, s.start?.lat, s.start?.lon, s.destination?.lat, s.destination?.lon, s.waypoints.map((w) => [w.lat, w.lon]), s.when, settings]);
@@ -65,6 +67,7 @@ export default function App() {
   const [step, setStep] = useState("");
   const [error, setError] = useState<string>();
   const [empty, setEmpty] = useState<EmptyReason>();
+  const [notice, setNotice] = useState<string>();
   const [staleAt, setStaleAt] = useState<number>();
   const [selectedId, setSelectedId] = useState<string>();
   const [viewingFavorite, setViewingFavorite] = useState(false);
@@ -113,6 +116,7 @@ export default function App() {
       setLoading(true);
       setError(undefined);
       setEmpty(undefined);
+      setNotice(undefined);
       setStaleAt(undefined);
       setSelectedId(undefined);
       setViewingFavorite(false);
@@ -167,6 +171,9 @@ export default function App() {
             case "empty":
               setEmpty(e.reason);
               break;
+            case "notice":
+              setNotice(e.message);
+              break;
             case "error":
               setError(e.message);
               break;
@@ -187,7 +194,7 @@ export default function App() {
           handle(e);
         }
         if (!ctrl.signal.aborted) {
-          acc.candidates = [...merged.values()];
+          acc.candidates = [...merged.values()].map(withoutGoogle);
           if (acc.candidates.length) setSnapshot(acc);
           haptic(15);
         }
@@ -244,9 +251,10 @@ export default function App() {
     runWithSettings(s, cfg);
   };
 
+  const withCuisine = (cuisine?: Cuisine) => (cuisine ? { ...settings, cuisines: [cuisine] } : settings);
   const nearbySearch = (cuisine?: Cuisine) => startSearch(
     { start: undefined, destination: undefined, waypoints: [], when: { mode: "now", time: "" } },
-    cuisine ? { ...settings, cuisines: [cuisine] } : settings,
+    withCuisine(cuisine),
   );
 
   const closeResults = () => {
@@ -257,6 +265,7 @@ export default function App() {
     setFound(new Map());
     setError(undefined);
     setEmpty(undefined);
+    setNotice(undefined);
     setLoading(false);
     setSelectedId(undefined);
   };
@@ -268,8 +277,9 @@ export default function App() {
       setFavorites((f) => f.filter((x) => x.restaurant.id !== c.restaurant.id));
       fetch(`/api/favorites?id=${encodeURIComponent(c.restaurant.id)}`, { method: "DELETE", headers }).catch(() => {});
     } else {
-      setFavorites((f) => [c, ...f].slice(0, 50));
-      fetch("/api/favorites", { method: "PUT", headers, body: JSON.stringify({ ...c, id: c.restaurant.id }) }).catch(() => {});
+      const fav = withoutGoogle(c);
+      setFavorites((f) => [fav, ...f].slice(0, 50));
+      fetch("/api/favorites", { method: "PUT", headers, body: JSON.stringify({ ...fav, id: c.restaurant.id }) }).catch(() => {});
     }
   };
 
@@ -392,6 +402,11 @@ export default function App() {
                 )}
               </button>
             )}
+          </div>
+        )}
+        {notice && !error && (
+          <div className="notice" role="status">
+            <p>{notice}</p>
           </div>
         )}
         {empty && !loading && candidates.length === 0 && (
@@ -539,7 +554,7 @@ export default function App() {
           user={user}
           recents={recents}
           onClose={() => setShowSearch(false)}
-          onSubmit={startSearch}
+          onSubmit={(v, cuisine) => startSearch(v, withCuisine(cuisine))}
         />
       )}
       {showFilter && <FilterSheet value={settings} onChange={setSettings} onClose={() => setShowFilter(false)} />}

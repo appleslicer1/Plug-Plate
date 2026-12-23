@@ -59,12 +59,16 @@ export function parseStation(el: OsmElement): ChargingStation | undefined {
   };
 }
 
+// "Deutsch" means traditional inns, so these tags count only for sit-down restaurants (see isTraditionalGerman).
+const GERMAN_CUISINES = new Set([
+  "german", "regional", "bavarian", "franconian", "swabian", "baden", "hessian", "palatine", "saxon",
+  "thuringian", "westphalian", "rhenish", "frisian", "north_german", "austrian", "tyrolean", "alpine", "schnitzel",
+]);
+const TRADITIONAL_NAME =
+  /gasthaus|gasthof|gaststätte|gaststube|wirtshaus|wirtschaft|brauhaus|brauerei|bräu|stüberl|stube|ratskeller|keller|schänke|schenke|biergarten|hütte|krug|(^|[\s-])alm($|[\s-])|^(zum|zur|zu den)\s/i;
+const FOREIGN_NAME = /pizz|sushi|döner|doner|kebab|asia|china|thai|wok|burger|taco|curry|indian|griech|hellas|olymp|akropolis|italia|trattoria|osteria/i;
+
 const CUISINE_MAP: Record<string, Cuisine> = {
-  german: "german",
-  regional: "german",
-  bavarian: "german",
-  schnitzel: "german",
-  austrian: "german",
   italian: "italian",
   pasta: "italian",
   pizza: "pizza",
@@ -93,8 +97,18 @@ const CUISINE_MAP: Record<string, Cuisine> = {
   cake: "cafe",
 };
 
+/** Classic inn names ("Gasthof …", "Zum …") that are not foreign cuisine. */
+export const looksTraditionalGerman = (name: string) => TRADITIONAL_NAME.test(name) && !FOREIGN_NAME.test(name);
+
 const DIET_KEYS: Diet[] = ["vegan", "vegetarian", "gluten_free", "lactose_free", "halal", "kosher"];
 const FORMER_AMENITY_KEYS = ["disused:amenity", "abandoned:amenity", "was:amenity"];
+
+/** Sit-down, non-chain restaurants with German/regional cuisine or a classic inn name. */
+function isTraditionalGerman(t: Record<string, string>, raw: string[], hasOtherCuisine: boolean) {
+  if (t.amenity !== "restaurant" || t.brand || t["brand:wikidata"]) return false;
+  if (raw.some((r) => GERMAN_CUISINES.has(r))) return true;
+  return !hasOtherCuisine && looksTraditionalGerman(t.name);
+}
 
 export function parseRestaurant(el: OsmElement): Restaurant | undefined {
   const t = el.tags ?? {};
@@ -109,6 +123,7 @@ export function parseRestaurant(el: OsmElement): Restaurant | undefined {
   const raw = (t.cuisine ?? "").toLowerCase().split(";").map((s) => s.trim()).filter(Boolean);
   const cuisines = new Set<Cuisine>();
   for (const r of raw) if (CUISINE_MAP[r]) cuisines.add(CUISINE_MAP[r]);
+  if (isTraditionalGerman(t, raw, cuisines.size > 0)) cuisines.add("german");
   if (t.amenity === "cafe") cuisines.add("cafe");
   if (t.amenity === "fast_food") cuisines.add("fast_food");
   if (cuisines.size === 0) cuisines.add("other");

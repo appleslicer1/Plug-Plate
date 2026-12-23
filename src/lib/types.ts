@@ -28,6 +28,8 @@ export type FilterSettings = {
   diets: Diet[];
   requireOpenAtVisit: boolean;
   openingBufferMinutes: number;
+  /** Minimum Google rating; 0 = any. Only applies to restaurants with Google data. */
+  minRating: number;
 };
 
 export type ChargingStation = LatLon & {
@@ -50,6 +52,18 @@ export type Restaurant = LatLon & {
   openingHours?: string;
   website?: string;
   phone?: string;
+  /** Present when the restaurant comes from Google Places. Must not be stored permanently. */
+  google?: GooglePlaceInfo;
+};
+
+export type GooglePlaceInfo = {
+  name: string;
+  rating?: number;
+  ratingCount?: number;
+  businessStatus?: "OPERATIONAL" | "CLOSED_TEMPORARILY" | "CLOSED_PERMANENTLY";
+  openNow?: boolean;
+  weekdayHours?: string[];
+  mapsUri?: string;
 };
 
 export type OpenState =
@@ -101,5 +115,6 @@ export type PlanEvent =
   | { type: "stations"; stations: ChargingStation[] }
   | { type: "candidates"; candidates: Candidate[] }
   | { type: "empty"; reason: EmptyReason }
+  | { type: "notice"; message: string }
   | { type: "error"; message: string }
   | { type: "done" };

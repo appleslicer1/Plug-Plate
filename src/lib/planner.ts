@@ -32,6 +32,8 @@ export interface Services {
   route(points: LatLon[]): Promise<RouteResult>;
   table(points: LatLon[], profile: "car" | "foot", sources: number[], destinations: number[]): Promise<TableResult>;
   overpass(query: string): Promise<OsmElement[]>;
+  /** Restaurants from Google Places; when missing or failing, OpenStreetMap is used. */
+  googleRestaurants?(centers: LatLon[], radiusM: number): Promise<Restaurant[]>;
 }
 
 export const MAX_STATIONS = 60;
@@ -39,6 +41,8 @@ const MAX_TABLE_COORDS = 100;
 const MAX_RESTAURANTS_PER_STATION = 25;
 const WALK_DETOUR_FACTOR = 1.3;
 const WALK_SPEED_MPS = 1.3;
+export const GOOGLE_MAX_CENTERS = 8;
+const GOOGLE_CLUSTER_M = 200;
 
 const SOCKET_TAG: Record<string, string> = {
   ccs2: "socket:type2_combo",
@@ -60,6 +64,20 @@ export function restaurantQuery(stations: LatLon[], radiusM: number): string {
   return `[out:json][timeout:25];(${parts.join("")});out center tags;`;
 }
 
+/**
+ * Groups nearby chargers so one Google search covers them (search radius grows by the cluster size).
+ * Chargers are expected sorted by preference; only the best clusters are searched to cap costs.
+ */
+export function googleCenters(stations: LatLon[], max = GOOGLE_MAX_CENTERS): LatLon[] {
+  const centers: LatLon[] = [];
+  for (const s of stations) {
+    if (centers.some((c) => haversine(c, s) <= GOOGLE_CLUSTER_M)) continue;
+    centers.push({ lat: s.lat, lon: s.lon });
+    if (centers.length >= max) break;
+  }
+  return centers;
+}
+
 /** Accepts a charger if connector and power fit. Unknown power is fine for DC plugs (always fast). */
 export function stationMatches(s: ChargingStation, settings: FilterSettings): boolean {
   if (!s.connectors.some((c) => settings.connectors.includes(c))) return false;
@@ -71,6 +89,7 @@ export function stationMatches(s: ChargingStation, settings: FilterSettings): bo
 export function restaurantMatches(r: Restaurant, settings: FilterSettings): boolean {
   if (settings.cuisines.length && !r.cuisines.some((c) => settings.cuisines.includes(c))) return false;
   if (settings.diets.some((d) => r.dietsNo.includes(d))) return false;
+  if (settings.minRating > 0 && r.google && (r.google.rating ?? 0) < settings.minRating) return false;
   return true;
 }
 
@@ -106,8 +125,10 @@ export function emptyReason(code: EmptyReason["code"], s: FilterSettings, nearby
     case "filtered":
       return {
         code,
-        message: "Kein Restaurant passt zu deiner Küche oder Ernährung.",
-        suggestion: { label: "Alle Küchen zeigen", patch: { cuisines: [], diets: [] } },
+        message: s.minRating > 0
+          ? "Kein Restaurant passt zu deiner Küche, Ernährung oder Mindestbewertung."
+          : "Kein Restaurant passt zu deiner Küche oder Ernährung.",
+        suggestion: { label: "Alle Restaurants zeigen", patch: { cuisines: [], diets: [], minRating: 0 } },
       };
     case "closed":
       return {
@@ -224,10 +245,21 @@ export async function* plan(req: PlanRequest, svc: Services, now = new Date()): 
 
   // 4. Restaurants within walking radius of the remaining chargers.
   yield { type: "progress", step: "Restaurants suchen" };
-  const rSeen = new Set<string>();
-  const restaurants = (await svc.overpass(restaurantQuery(withDrive, s.maxWalkMeters)))
-    .map(parseRestaurant)
-    .filter((x): x is Restaurant => !!x && !rSeen.has(x.id) && !!rSeen.add(x.id));
+  let restaurants: Restaurant[] | undefined;
+  if (svc.googleRestaurants) {
+    try {
+      restaurants = await svc.googleRestaurants(googleCenters(withDrive), s.maxWalkMeters + GOOGLE_CLUSTER_M);
+    } catch (e) {
+      const why = e instanceof Error && e.message ? e.message : "Google Maps ist gerade nicht erreichbar.";
+      yield { type: "notice", message: `${why} Restaurants kommen deshalb aus OpenStreetMap.` };
+    }
+  }
+  if (!restaurants) {
+    const rSeen = new Set<string>();
+    restaurants = (await svc.overpass(restaurantQuery(withDrive, s.maxWalkMeters)))
+      .map(parseRestaurant)
+      .filter((x): x is Restaurant => !!x && !rSeen.has(x.id) && !!rSeen.add(x.id));
+  }
   if (restaurants.length === 0) {
     yield { type: "empty", reason: emptyReason("noRestaurants", s, nearby) };
     yield { type: "done" };

@@ -2,7 +2,8 @@
 
 import { RotateCcw } from "lucide-react";
 import { haptic } from "@/lib/client";
-import { CONNECTORS, CUISINES, DEFAULT_SETTINGS, DIETS, MAX_WALK_METERS, POWER_OPTIONS } from "@/lib/settings";
+import { fmtRating, googlePlacesEnabled } from "@/lib/google-place-client";
+import { CONNECTORS, CUISINES, DEFAULT_SETTINGS, DIETS, MAX_WALK_METERS, POWER_OPTIONS, RATING_OPTIONS } from "@/lib/settings";
 import type { FilterSettings } from "@/lib/types";
 
 type Props = {
@@ -148,6 +149,28 @@ export default function FilterSheet({ value: s, onChange, onClose }: Props) {
             );
           })}
         </div>
+
+        {googlePlacesEnabled && (
+          <>
+            <h3 className="section-title">Bewertung (Google)</h3>
+            <div className="group pad">
+              <div className="segmented" role="radiogroup" aria-label="Mindestbewertung">
+                {RATING_OPTIONS.map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    role="radio"
+                    aria-checked={s.minRating === r}
+                    className={s.minRating === r ? "on" : ""}
+                    onClick={() => set({ minRating: r })}
+                  >
+                    {r === 0 ? "Alle" : `ab ${fmtRating(r)} ★`}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </>
+        )}
 
         <h3 className="section-title">Ernährung</h3>
         <div className="chips">

@@ -11,7 +11,10 @@ export const DEFAULT_SETTINGS: FilterSettings = {
   diets: [],
   requireOpenAtVisit: true,
   openingBufferMinutes: 15,
+  minRating: 0,
 };
+
+export const RATING_OPTIONS = [0, 3.5, 4, 4.5] as const;
 
 export const POWER_OPTIONS = [22, 50, 150] as const;
 
@@ -34,6 +37,8 @@ export const CUISINES: { id: Cuisine; label: string; emoji: string }[] = [
   { id: "mexican", label: "Mexikanisch", emoji: "🌮" },
   { id: "cafe", label: "Café", emoji: "☕️" },
 ];
+
+export const QUICK_CUISINES: Cuisine[] = ["german", "asian", "fast_food", "cafe"];
 
 export const DIETS: { id: Diet; label: string; emoji: string }[] = [
   { id: "vegan", label: "Vegan", emoji: "🌱" },
@@ -80,5 +85,6 @@ export function sanitizeSettings(raw: unknown): FilterSettings {
     diets: pickList(s.diets, DIETS.map((c) => c.id)),
     requireOpenAtVisit: typeof s.requireOpenAtVisit === "boolean" ? s.requireOpenAtVisit : d.requireOpenAtVisit,
     openingBufferMinutes: clamp(s.openingBufferMinutes, 0, 60, 5, d.openingBufferMinutes),
+    minRating: RATING_OPTIONS.includes(s.minRating as 0) ? (s.minRating as number) : d.minRating,
   };
 }

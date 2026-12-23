@@ -66,6 +66,19 @@ describe("parseRestaurant", () => {
     });
     expect(r?.address).toBe("Hauptstraße 5, 04109 Leipzig");
   });
+
+  it.each<[Record<string, string>, boolean]>([
+    [{ amenity: "restaurant", name: "Landhaus", cuisine: "regional" }, true],
+    [{ amenity: "restaurant", name: "Gasthof Krone" }, true],
+    [{ amenity: "restaurant", name: "Zum Hirschen", cuisine: "steak_house" }, true],
+    [{ amenity: "fast_food", name: "Currywurst-Bude", cuisine: "german" }, false],
+    [{ amenity: "restaurant", name: "Wienerwald", cuisine: "german", brand: "Wienerwald" }, false],
+    [{ amenity: "restaurant", name: "Pizzastube" }, false],
+    [{ amenity: "restaurant", name: "Zur Akropolis", cuisine: "greek" }, false],
+  ])("counts only traditional sit-down places as German: %j", (tags, german) => {
+    const r = parseRestaurant({ type: "node", id: 5, lat: 1, lon: 1, tags })!;
+    expect(r.cuisines.includes("german")).toBe(german);
+  });
 });
 
 describe("sanitizeSettings", () => {

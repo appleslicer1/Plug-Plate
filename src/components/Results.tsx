@@ -10,11 +10,13 @@ import {
   MapPin,
   Navigation,
   Phone,
+  Star,
   Utensils,
   Volume2,
   Zap,
 } from "lucide-react";
 import { speak } from "@/lib/client";
+import { fmtRating } from "@/lib/google-place-client";
 import { googleMapsDriveUrl, googleMapsRestaurantUrl, googleMapsWalkUrl } from "@/lib/maps";
 import { CONNECTORS, cuisineInfo, DIETS } from "@/lib/settings";
 import { detourText, openLabel, spokenCandidate } from "@/lib/text";
@@ -40,7 +42,7 @@ function RestaurantLinks({ restaurant }: { restaurant: Restaurant }) {
       )}
       <a
         className="restaurant-link maps"
-        href={googleMapsRestaurantUrl(restaurant)}
+        href={restaurant.google?.mapsUri ?? googleMapsRestaurantUrl(restaurant)}
         aria-label={`Google Maps: ${name}`}
         target="_blank"
         rel="noopener noreferrer"
@@ -63,6 +65,7 @@ export function ResultCard({
   onOpen: () => void;
 }) {
   const info = cuisineInfo(c.restaurant.cuisines[0]);
+  const rating = c.restaurant.google?.rating;
   return (
     <div className="result-card">
       <button type="button" className="card" onClick={onOpen} aria-label={spokenCandidate(c, nearby)}>
@@ -75,7 +78,12 @@ export function ResultCard({
             {favorite && <Heart size={16} className="fav-icon" fill="currentColor" aria-hidden="true" />}
           </span>
           <span className="card-sub">
-            {info.label} · <OpenBadge c={c} />
+            {info.label} · {rating !== undefined && (
+              <span className="card-rating">
+                <Star size={14} fill="currentColor" aria-hidden="true" /> {fmtRating(rating)} ·{" "}
+              </span>
+            )}
+            <OpenBadge c={c} />
           </span>
           <span className="metrics" aria-hidden="true">
             <span className="metric">
@@ -232,7 +240,7 @@ export function DetailView({
         </p>
       </div>
 
-      {c.restaurant.openingHours && <p className="footnote">Öffnungszeiten laut OpenStreetMap: {c.restaurant.openingHours}</p>}
+      {c.restaurant.openingHours && !c.restaurant.google && <p className="footnote">Öffnungszeiten laut OpenStreetMap: {c.restaurant.openingHours}</p>}
     </div>
   );
 }

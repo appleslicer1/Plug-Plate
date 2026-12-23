@@ -1,5 +1,8 @@
 import { haversine } from "./geo";
-import type { LatLon } from "./types";
+import { looksTraditionalGerman } from "./osm";
+import type { Cuisine, GooglePlaceInfo, LatLon, Restaurant } from "./types";
+
+export type { GooglePlaceInfo } from "./types";
 
 export const MATCH_RADIUS_METERS = 250;
 
@@ -35,16 +38,6 @@ export class GooglePlaceError extends Error {
   }
 }
 
-export type GooglePlaceInfo = {
-  name: string;
-  rating?: number;
-  ratingCount?: number;
-  businessStatus?: "OPERATIONAL" | "CLOSED_TEMPORARILY" | "CLOSED_PERMANENTLY";
-  openNow?: boolean;
-  weekdayHours?: string[];
-  mapsUri?: string;
-};
-
 type GoogleError = { error?: { code?: number; status?: string; message?: string; details?: { reason?: string }[] } };
 
 /** Maps Google API error responses to a small set of user-facing causes. */
@@ -58,40 +51,51 @@ export function classifyGoogleError(httpStatus: number, body: unknown): GooglePl
   return "unavailable";
 }
 
-export async function lookupGooglePlace(
-  query: { name: string; address?: string } & LatLon,
-  apiKey = process.env.GOOGLE_PLACES_API_KEY,
-): Promise<GooglePlaceInfo | null> {
+async function callGoogle(endpoint: string, fields: string, body: unknown, apiKey?: string) {
   if (!apiKey) throw new GooglePlaceError("not_configured");
   let res: Response;
   try {
-    res = await fetch(ENDPOINT, {
+    res = await fetch(endpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Goog-Api-Key": apiKey, "X-Goog-FieldMask": FIELDS },
-      body: JSON.stringify({
-        textQuery: query.address ? `${query.name}, ${query.address}` : query.name,
-        languageCode: "de",
-        maxResultCount: 1,
-        locationBias: { circle: { center: { latitude: query.lat, longitude: query.lon }, radius: MATCH_RADIUS_METERS } },
-      }),
+      headers: { "Content-Type": "application/json", "X-Goog-Api-Key": apiKey, "X-Goog-FieldMask": fields },
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(10000),
       cache: "no-store",
     });
   } catch (e) {
     throw new GooglePlaceError("unavailable", String(e));
   }
-  const body = await res.json().catch(() => null);
+  const json = await res.json().catch(() => null);
   if (!res.ok) {
-    const code = classifyGoogleError(res.status, body);
-    throw new GooglePlaceError(code, `HTTP ${res.status} ${JSON.stringify(body)?.slice(0, 300)}`);
+    const code = classifyGoogleError(res.status, json);
+    throw new GooglePlaceError(code, `HTTP ${res.status} ${JSON.stringify(json)?.slice(0, 300)}`);
   }
-  const place = body?.places?.[0];
-  const loc = place?.location;
-  if (!place || typeof loc?.latitude !== "number" || typeof loc?.longitude !== "number") return null;
-  if (haversine(query, { lat: loc.latitude, lon: loc.longitude }) > MATCH_RADIUS_METERS) return null;
+  return json;
+}
+
+type Time = { day?: number; hour?: number; minute?: number };
+type Hours = { openNow?: boolean; weekdayDescriptions?: string[]; periods?: { open?: Time; close?: Time }[] };
+type GooglePlace = {
+  id?: string;
+  displayName?: { text?: string };
+  location?: { latitude?: number; longitude?: number };
+  shortFormattedAddress?: string;
+  types?: string[];
+  primaryType?: string;
+  rating?: number;
+  userRatingCount?: number;
+  businessStatus?: GooglePlaceInfo["businessStatus"];
+  currentOpeningHours?: Hours;
+  regularOpeningHours?: Hours;
+  googleMapsUri?: string;
+  websiteUri?: string;
+  nationalPhoneNumber?: string;
+};
+
+function toInfo(place: GooglePlace, fallbackName: string): GooglePlaceInfo {
   const hours = place.currentOpeningHours ?? place.regularOpeningHours;
   return {
-    name: place.displayName?.text ?? query.name,
+    name: place.displayName?.text ?? fallbackName,
     rating: typeof place.rating === "number" ? place.rating : undefined,
     ratingCount: typeof place.userRatingCount === "number" ? place.userRatingCount : undefined,
     businessStatus: place.businessStatus,
@@ -99,4 +103,151 @@ export async function lookupGooglePlace(
     weekdayHours: Array.isArray(hours?.weekdayDescriptions) ? hours.weekdayDescriptions : undefined,
     mapsUri: typeof place.googleMapsUri === "string" ? place.googleMapsUri : undefined,
   };
+}
+
+export async function lookupGooglePlace(
+  query: { name: string; address?: string } & LatLon,
+  apiKey = process.env.GOOGLE_PLACES_API_KEY,
+): Promise<GooglePlaceInfo | null> {
+  const body = await callGoogle(ENDPOINT, FIELDS, {
+    textQuery: query.address ? `${query.name}, ${query.address}` : query.name,
+    languageCode: "de",
+    maxResultCount: 1,
+    locationBias: { circle: { center: { latitude: query.lat, longitude: query.lon }, radius: MATCH_RADIUS_METERS } },
+  }, apiKey);
+  const place: GooglePlace | undefined = body?.places?.[0];
+  const loc = place?.location;
+  if (!place || typeof loc?.latitude !== "number" || typeof loc?.longitude !== "number") return null;
+  if (haversine(query, { lat: loc.latitude, lon: loc.longitude }) > MATCH_RADIUS_METERS) return null;
+  return toInfo(place, query.name);
+}
+
+const NEARBY_ENDPOINT = "https://places.googleapis.com/v1/places:searchNearby";
+const NEARBY_FIELDS = [
+  "places.id",
+  "places.displayName",
+  "places.location",
+  "places.shortFormattedAddress",
+  "places.types",
+  "places.primaryType",
+  "places.rating",
+  "places.userRatingCount",
+  "places.businessStatus",
+  "places.currentOpeningHours",
+  "places.regularOpeningHours",
+  "places.googleMapsUri",
+  "places.websiteUri",
+  "places.nationalPhoneNumber",
+].join(",");
+export const MAX_NEARBY_CENTERS = 8;
+export const MAX_NEARBY_RADIUS = 1500;
+
+const TYPE_CUISINE: Record<string, Cuisine> = {
+  german_restaurant: "german",
+  bavarian_restaurant: "german",
+  austrian_restaurant: "german",
+  italian_restaurant: "italian",
+  pizza_restaurant: "pizza",
+  hamburger_restaurant: "burger",
+  american_restaurant: "burger",
+  fast_food_restaurant: "fast_food",
+  sandwich_shop: "fast_food",
+  chinese_restaurant: "asian",
+  japanese_restaurant: "asian",
+  sushi_restaurant: "asian",
+  ramen_restaurant: "asian",
+  thai_restaurant: "asian",
+  vietnamese_restaurant: "asian",
+  korean_restaurant: "asian",
+  asian_restaurant: "asian",
+  indonesian_restaurant: "asian",
+  turkish_restaurant: "turkish",
+  greek_restaurant: "greek",
+  indian_restaurant: "indian",
+  mexican_restaurant: "mexican",
+  cafe: "cafe",
+  coffee_shop: "cafe",
+  cafeteria: "cafe",
+};
+
+const OSM_DAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+const hhmm = (t: Time) => `${String(t.hour ?? 0).padStart(2, "0")}:${String(t.minute ?? 0).padStart(2, "0")}`;
+
+/** Converts Google opening periods to an OSM opening_hours string so the existing evaluation applies. */
+export function googleHoursToOsm(hours?: Hours): string | undefined {
+  const periods = hours?.periods;
+  if (!periods?.length) return undefined;
+  if (periods.some((p) => p.open && !p.close)) return "24/7";
+  const byDay = new Map<number, string[]>();
+  for (const { open, close } of periods) {
+    if (open?.day === undefined || close?.day === undefined) continue;
+    const from = hhmm(open);
+    let to = hhmm(close);
+    const span = (close.day - open.day + 7) % 7;
+    if (span > 1 || (span === 1 && to > from) || (span === 1 && to === "00:00")) to = "24:00";
+    byDay.set(open.day, [...(byDay.get(open.day) ?? []), `${from}-${to}`]);
+  }
+  if (!byDay.size) return undefined;
+  return [1, 2, 3, 4, 5, 6, 0]
+    .filter((d) => byDay.has(d))
+    .map((d) => `${OSM_DAYS[d]} ${byDay.get(d)!.join(",")}`)
+    .join("; ");
+}
+
+export function placeToRestaurant(place: GooglePlace): Restaurant | undefined {
+  const name = place.displayName?.text?.trim();
+  const lat = place.location?.latitude;
+  const lon = place.location?.longitude;
+  if (!place.id || !name || typeof lat !== "number" || typeof lon !== "number") return undefined;
+  if (place.businessStatus === "CLOSED_PERMANENTLY" || place.businessStatus === "CLOSED_TEMPORARILY") return undefined;
+  const types = place.types ?? [];
+  const cuisines = new Set<Cuisine>();
+  for (const t of [place.primaryType ?? "", ...types]) if (TYPE_CUISINE[t]) cuisines.add(TYPE_CUISINE[t]);
+  // "Deutsch" means traditional sit-down inns, not snack bars.
+  if (cuisines.has("german") && (place.primaryType === "fast_food_restaurant" || cuisines.has("fast_food"))) cuisines.delete("german");
+  if (cuisines.size === 0 && types.includes("restaurant") && looksTraditionalGerman(name)) cuisines.add("german");
+  if (cuisines.size === 0) cuisines.add("other");
+  return {
+    id: `google/${place.id}`,
+    lat,
+    lon,
+    name,
+    address: place.shortFormattedAddress,
+    cuisines: [...cuisines],
+    diets: [],
+    dietsNo: [],
+    openingHours: googleHoursToOsm(place.currentOpeningHours ?? place.regularOpeningHours),
+    website: place.websiteUri,
+    phone: place.nationalPhoneNumber,
+    google: toInfo(place, name),
+  };
+}
+
+/** Restaurants around each center via Places Nearby Search; closed places are dropped. */
+export async function searchGoogleRestaurants(
+  centers: LatLon[],
+  radiusM: number,
+  apiKey = process.env.GOOGLE_PLACES_API_KEY,
+): Promise<Restaurant[]> {
+  if (!apiKey) throw new GooglePlaceError("not_configured");
+  const responses = await Promise.all(
+    centers.map((c) =>
+      callGoogle(NEARBY_ENDPOINT, NEARBY_FIELDS, {
+        includedTypes: ["restaurant", "fast_food_restaurant", "cafe", "coffee_shop"],
+        maxResultCount: 20,
+        rankPreference: "DISTANCE",
+        languageCode: "de",
+        regionCode: "de",
+        locationRestriction: { circle: { center: { latitude: c.lat, longitude: c.lon }, radius: radiusM } },
+      }, apiKey),
+    ),
+  );
+  const out = new Map<string, Restaurant>();
+  for (const body of responses) {
+    for (const place of (body?.places ?? []) as GooglePlace[]) {
+      const r = placeToRestaurant(place);
+      if (r && !out.has(r.id)) out.set(r.id, r);
+    }
+  }
+  return [...out.values()];
 }

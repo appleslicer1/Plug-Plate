@@ -345,6 +345,12 @@ a {
   width: 100%;
   justify-content: center;
 }
+.route-cuisines {
+  margin-bottom: 8px;
+}
+.nearby-options .secondary-btn:disabled {
+  opacity: 0.45;
+}
 .filter-summary {
   display: flex;
   align-items: center;
@@ -659,6 +665,10 @@ a {
 .card-sub {
   font-size: 15px;
   color: var(--label2);
+}
+.card-rating svg {
+  color: #f5a623;
+  vertical-align: -2px;
 }
 .metrics {
   display: flex;

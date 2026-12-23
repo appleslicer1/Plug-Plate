@@ -3,7 +3,7 @@ import { haversine } from "./geo";
 import type { OsmElement } from "./osm";
 import { plan, sortCandidates, stationMatches, type Services } from "./planner";
 import { DEFAULT_SETTINGS } from "./settings";
-import type { Candidate, FilterSettings, LatLon, PlanEvent } from "./types";
+import type { Candidate, FilterSettings, LatLon, PlanEvent, Restaurant } from "./types";
 
 const A = { lat: 51.0, lon: 12.0, label: "A" };
 const B = { lat: 51.0, lon: 12.5, label: "B" };
@@ -149,6 +149,34 @@ describe("plan", () => {
     expect(ok.candidates[0].visitStart).toBe("13:00");
     const late = await run([S1], [R_NEAR], {}, { mealTime: new Date("2026-12-17T11:05:00Z").toISOString() });
     expect(late.empty?.code).toBe("tooLate");
+  });
+});
+
+describe("plan with Google restaurants", () => {
+  const google: Restaurant = {
+    id: "google/x", name: "Gasthof Krone", lat: 51.001, lon: 12.25, cuisines: ["german"], diets: [], dietsNo: [],
+    openingHours: "Mo-Su 11:00-23:00", google: { name: "Gasthof Krone", rating: 4.2 },
+  };
+  const collect = async (svc: Services, patch: Partial<FilterSettings> = {}) => {
+    const events: PlanEvent[] = [];
+    for await (const e of plan({ start: A, destination: B, settings: { ...DEFAULT_SETTINGS, ...patch } }, svc, NOW)) events.push(e);
+    return events;
+  };
+  const names = (events: PlanEvent[]) => events.flatMap((e) => (e.type === "candidates" ? e.candidates.map((c) => c.restaurant.name) : []));
+
+  it("uses Google instead of OpenStreetMap and applies the minimum rating", async () => {
+    const svc = { ...mock([S1], [R_NEAR]), googleRestaurants: async () => [google] };
+    expect(names(await collect(svc))).toEqual(["Gasthof Krone"]);
+    const events = await collect(svc, { minRating: 4.5 });
+    expect(names(events)).toEqual([]);
+    expect(events.find((e) => e.type === "empty")).toMatchObject({ reason: { code: "filtered" } });
+  });
+
+  it("falls back to OpenStreetMap with a notice when Google fails", async () => {
+    const svc = { ...mock([S1], [R_NEAR]), googleRestaurants: async () => { throw new Error("Das Google-Kontingent ist aufgebraucht."); } };
+    const events = await collect(svc);
+    expect(names(events)).toEqual(["R10"]);
+    expect(events.find((e) => e.type === "notice")).toMatchObject({ message: expect.stringContaining("Kontingent") });
   });
 });
 

@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Clock, LocateFixed, MapPin, Plus, Search, Utensils, X } from "lucide-react";
-import type { LatLon, Place } from "@/lib/types";
+import { cuisineInfo, QUICK_CUISINES } from "@/lib/settings";
+import type { Cuisine, LatLon, Place } from "@/lib/types";
 
 export type When = { mode: "now" | "depart" | "meal"; time: string };
 export type SearchValue = { start?: Place; destination?: Place; waypoints: Place[]; when: When };
@@ -12,7 +13,7 @@ type Props = {
   user?: LatLon;
   recents: Place[];
   onClose: () => void;
-  onSubmit: (v: SearchValue) => void;
+  onSubmit: (v: SearchValue, cuisine?: Cuisine) => void;
 };
 
 export const MY_LOCATION = "Mein Standort";
@@ -167,6 +168,8 @@ export default function SearchPanel({ initial, user, recents, onClose, onSubmit 
 
   // Without destination we search around the chosen start (needs a real place, not GPS).
   const canGo = !!v.start && (!!v.destination || Number.isFinite(v.start.lat));
+  const submit = (cuisine?: Cuisine) =>
+    onSubmit({ ...v, waypoints: v.waypoints.filter((w) => Number.isFinite(w.lat)) }, cuisine);
 
   return (
     <div className="modal" role="dialog" aria-modal="true" aria-label="Route planen">
@@ -250,12 +253,17 @@ export default function SearchPanel({ initial, user, recents, onClose, onSubmit 
         )}
       </div>
       <footer className="modal-foot">
-        <button
-          type="button"
-          className="primary-btn"
-          disabled={!canGo}
-          onClick={() => onSubmit({ ...v, waypoints: v.waypoints.filter((w) => Number.isFinite(w.lat)) })}
-        >
+        <div className="nearby-options route-cuisines" role="group" aria-label="Essensart wählen und suchen">
+          {QUICK_CUISINES.map((id) => {
+            const { label, emoji } = cuisineInfo(id);
+            return (
+              <button key={id} type="button" className="secondary-btn" disabled={!canGo} onClick={() => submit(id)}>
+                <span aria-hidden="true">{emoji}</span> {label}
+              </button>
+            );
+          })}
+        </div>
+        <button type="button" className="primary-btn" disabled={!canGo} onClick={() => submit()}>
           <Search size={24} /> Essen finden
         </button>
       </footer>

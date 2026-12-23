@@ -51,6 +51,9 @@ export function spokenCandidate(c: Candidate, nearby: boolean) {
     .join(", ");
   return [
     `${c.restaurant.name}, ${kind}`,
+    ...(c.restaurant.google?.rating !== undefined
+      ? [`Google-Bewertung ${c.restaurant.google.rating.toLocaleString("de-DE", { maximumFractionDigits: 1 })} Sterne`]
+      : []),
     detour,
     `${c.walkMeters} Meter zu Fuß`,
     spokenOpen(c.openState),

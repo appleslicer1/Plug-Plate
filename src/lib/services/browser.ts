@@ -1,7 +1,8 @@
 import { UserFacingError } from "../errors";
+import { googlePlacesEnabled, GooglePlaceLookupError } from "../google-place-client";
 import type { OsmElement } from "../osm";
 import type { RouteResult, Services, TableResult } from "../planner";
-import type { LatLon } from "../types";
+import type { LatLon, Restaurant } from "../types";
 
 const OVERPASS_DIRECT = "https://overpass-api.de/api/interpreter";
 const memory = new Map<string, OsmElement[]>();
@@ -50,9 +51,37 @@ async function overpass(query: string): Promise<OsmElement[]> {
   return elements;
 }
 
+// In-memory only: Google content must not be stored permanently.
+const googleMemory = new Map<string, Restaurant[]>();
+
+async function googleRestaurants(centers: LatLon[], radiusM: number): Promise<Restaurant[]> {
+  const key = JSON.stringify([centers, radiusM]);
+  const hit = googleMemory.get(key);
+  if (hit) return hit;
+  let res: Response;
+  try {
+    res = await fetch("/api/google-restaurants", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ centers, radius: radiusM }),
+      signal: AbortSignal.timeout(20000),
+    });
+  } catch {
+    throw new GooglePlaceLookupError(navigator.onLine ? "Google Maps antwortet gerade nicht." : "Du bist offline.");
+  }
+  const body = await res.json().catch(() => null);
+  if (!res.ok || !Array.isArray(body?.restaurants)) {
+    throw new GooglePlaceLookupError(body?.error ?? "Google Maps antwortet gerade nicht.", body?.code);
+  }
+  if (googleMemory.size > 20) googleMemory.delete(googleMemory.keys().next().value!);
+  googleMemory.set(key, body.restaurants);
+  return body.restaurants;
+}
+
 export const browserServices: Services = {
   route: (points: LatLon[]) => api<RouteResult>("/api/osrm", { kind: "route", points }),
   table: (points, profile, sources, destinations) =>
     api<TableResult>("/api/osrm", { kind: "table", points, profile, sources, destinations }),
   overpass,
+  ...(googlePlacesEnabled ? { googleRestaurants } : {}),
 };

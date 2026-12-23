@@ -46,7 +46,23 @@ const WALK_DETOUR_FACTOR = 1.3;
 const WALK_SPEED_MPS = 1.3;
 export const GOOGLE_MAX_CENTERS = 8;
 const GOOGLE_CLUSTER_M = 200;
-const ROUTE_POLYLINE_POINTS = 300;
+const ROUTE_POLYLINE_POINTS = 120;
+const ROUTE_MAX_CUISINES = 2;
+const ROUTE_SECTION_M = 60000;
+const ROUTE_MAX_SECTIONS = 3;
+
+/** Splits a route into up to 3 slightly overlapping sections, skipping the very start and end of long trips. */
+export function routeSections(coords: Coord[], distanceM: number): Coord[][] {
+  const n = Math.min(ROUTE_MAX_SECTIONS, Math.max(1, Math.round(distanceM / ROUTE_SECTION_M)));
+  if (n === 1) return [thin(coords, ROUTE_POLYLINE_POINTS)];
+  const from = 0.05;
+  const size = 0.9 / n;
+  return Array.from({ length: n }, (_, i) => {
+    const a = Math.floor((from + i * size - 0.02) * coords.length);
+    const b = Math.ceil((from + (i + 1) * size + 0.02) * coords.length);
+    return thin(coords.slice(Math.max(0, a), Math.min(coords.length, b)), ROUTE_POLYLINE_POINTS);
+  });
+}
 
 const SOCKET_TAG: Record<string, string> = {
   ccs2: "socket:type2_combo",
@@ -203,9 +219,13 @@ export async function* plan(req: PlanRequest, svc: Services, now = new Date()): 
   let googleFailed: string | undefined;
   let along: Restaurant[] = [];
   if (route && s.cuisines.length && svc.googleRestaurantsAlongRoute) {
+    const search = svc.googleRestaurantsAlongRoute.bind(svc);
     try {
-      along = (await svc.googleRestaurantsAlongRoute(thin(route.coords, ROUTE_POLYLINE_POINTS), s.cuisines.slice(0, 3)))
-        .filter((r) => restaurantMatches(r, s));
+      // Google favours the big cities at both ends, so long routes are searched in sections.
+      const parts = await Promise.all(
+        routeSections(route.coords, route.distanceM).map((part) => search(part, s.cuisines.slice(0, ROUTE_MAX_CUISINES))),
+      );
+      along = parts.flat().filter((r) => restaurantMatches(r, s));
     } catch (e) {
       googleFailed = googleMessage(e);
     }
@@ -276,7 +296,10 @@ export async function* plan(req: PlanRequest, svc: Services, now = new Date()): 
   let restaurants: Restaurant[] | undefined;
   if (svc.googleRestaurants && !googleFailed) {
     try {
-      restaurants = await svc.googleRestaurants(googleCenters(withDrive), s.maxWalkMeters + GOOGLE_CLUSTER_M, s.cuisines);
+      // Search around chargers with known matches first: their neighbours are the most likely to fit too.
+      const near = (st: LatLon) => along.some((r) => haversine(r, st) <= s.maxWalkMeters);
+      const ordered = [...withDrive.filter(near), ...withDrive.filter((st) => !near(st))];
+      restaurants = await svc.googleRestaurants(googleCenters(ordered), s.maxWalkMeters + GOOGLE_CLUSTER_M, s.cuisines);
     } catch (e) {
       googleFailed = googleMessage(e);
     }

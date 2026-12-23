@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { haversine } from "./geo";
 import type { OsmElement } from "./osm";
-import { googleCenters, MAX_STATIONS, plan, sortCandidates, stationMatches, type Services } from "./planner";
+import { googleCenters, MAX_STATIONS, plan, routeSections, sortCandidates, stationMatches, type Services } from "./planner";
 import { DEFAULT_SETTINGS } from "./settings";
 import type { Candidate, FilterSettings, LatLon, PlanEvent, Restaurant } from "./types";
 
@@ -189,6 +189,15 @@ describe("plan with Google restaurants", () => {
     // Sorted by detour: many good chargers at the start, one at the end of the trip.
     const stations = [st(12.0, 1), st(12.01, 2), st(12.02, 3), st(12.03, 4), st(12.9, 120)];
     expect(googleCenters(stations, 2)).toEqual([{ lat: 51, lon: 12.0 }, { lat: 51, lon: 12.9 }]);
+  });
+
+  it("searches long routes in sections so the middle of the trip is covered", () => {
+    const coords = Array.from({ length: 1000 }, (_, i) => [8 + i * 0.003, 49] as [number, number]);
+    expect(routeSections(coords, 30000)).toHaveLength(1);
+    const parts = routeSections(coords, 240000);
+    expect(parts).toHaveLength(3);
+    expect(parts[0][0][0]).toBeGreaterThan(8.05);
+    expect(parts[2].at(-1)![0]).toBeLessThan(10.95);
   });
 
   it("falls back to OpenStreetMap with a notice when Google fails", async () => {

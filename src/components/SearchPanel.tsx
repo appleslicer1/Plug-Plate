@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Clock, LocateFixed, MapPin, Plus, Search, Utensils, X } from "lucide-react";
-import { cuisineInfo, QUICK_CUISINES } from "@/lib/settings";
-import type { Cuisine, LatLon, Place } from "@/lib/types";
+import { cuisineInfo, DIETS, QUICK_CUISINES } from "@/lib/settings";
+import type { Cuisine, Diet, LatLon, Place } from "@/lib/types";
 
 export type When = { mode: "now" | "depart" | "meal"; time: string };
 export type SearchValue = { start?: Place; destination?: Place; waypoints: Place[]; when: When };
@@ -12,8 +12,9 @@ type Props = {
   initial: SearchValue;
   user?: LatLon;
   recents: Place[];
+  diets: Diet[];
   onClose: () => void;
-  onSubmit: (v: SearchValue, cuisine?: Cuisine) => void;
+  onSubmit: (v: SearchValue, cuisine: Cuisine | undefined, diets: Diet[]) => void;
 };
 
 export const MY_LOCATION = "Mein Standort";
@@ -159,7 +160,8 @@ function defaultTime() {
   return `${String(d.getHours()).padStart(2, "0")}:${String(Math.floor(d.getMinutes() / 5) * 5).padStart(2, "0")}`;
 }
 
-export default function SearchPanel({ initial, user, recents, onClose, onSubmit }: Props) {
+export default function SearchPanel({ initial, user, recents, diets: initialDiets, onClose, onSubmit }: Props) {
+  const [diets, setDiets] = useState(initialDiets);
   const [v, setV] = useState<SearchValue>(() => ({
     ...initial,
     start: initial.start ?? { label: MY_LOCATION, lat: NaN, lon: NaN },
@@ -169,7 +171,7 @@ export default function SearchPanel({ initial, user, recents, onClose, onSubmit 
   // Without destination we search around the chosen start (needs a real place, not GPS).
   const canGo = !!v.start && (!!v.destination || Number.isFinite(v.start.lat));
   const submit = (cuisine?: Cuisine) =>
-    onSubmit({ ...v, waypoints: v.waypoints.filter((w) => Number.isFinite(w.lat)) }, cuisine);
+    onSubmit({ ...v, waypoints: v.waypoints.filter((w) => Number.isFinite(w.lat)) }, cuisine, diets);
 
   return (
     <div className="modal" role="dialog" aria-modal="true" aria-label="Route planen">
@@ -251,6 +253,24 @@ export default function SearchPanel({ initial, user, recents, onClose, onSubmit 
             <input type="time" value={v.when.time} onChange={(e) => setV({ ...v, when: { ...v.when, time: e.target.value } })} />
           </label>
         )}
+
+        <h3 className="section-title">Ernährung</h3>
+        <div className="chips">
+          {DIETS.map((d) => {
+            const on = diets.includes(d.id);
+            return (
+              <button
+                key={d.id}
+                type="button"
+                aria-pressed={on}
+                className={`chip${on ? " on" : ""}`}
+                onClick={() => setDiets(on ? diets.filter((x) => x !== d.id) : [...diets, d.id])}
+              >
+                <span aria-hidden="true">{d.emoji}</span> {d.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
       <footer className="modal-foot">
         <div className="nearby-options route-cuisines" role="group" aria-label="Essensart wählen und suchen">

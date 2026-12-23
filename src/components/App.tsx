@@ -623,8 +623,9 @@ export default function App() {
           initial={search ? search : { waypoints: [], when: { mode: "now", time: "" } }}
           user={user}
           recents={recents}
+          diets={settings.diets}
           onClose={() => setShowSearch(false)}
-          onSubmit={(v, cuisine) => startSearch(v, withCuisine(cuisine))}
+          onSubmit={(v, cuisine, diets) => startSearch(v, { ...withCuisine(cuisine), diets })}
         />
       )}
       {showFilter && <FilterSheet value={settings} onChange={setSettings} onClose={() => setShowFilter(false)} />}

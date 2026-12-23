@@ -121,7 +121,7 @@ export default function FilterSheet({ value: s, onChange, onClose }: Props) {
               );
             })}
           </div>
-          {s.connectors.includes("ccs2") && (
+          {s.connectors.some((c) => c !== "type2") && (
             <PowerPicker
               label="DC-Schnellladen (CCS) mind."
               options={POWER_OPTIONS}

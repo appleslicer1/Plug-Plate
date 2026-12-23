@@ -22,12 +22,8 @@ async function getJson(url: string, init?: RequestInit, timeoutMs = 20000) {
   return res.json();
 }
 
-const OVERPASS = [
-  "https://overpass-api.de/api/interpreter",
-  "https://overpass-api.de/api/interpreter",
-  "https://overpass.private.coffee/api/interpreter",
-  "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
-];
+// Other public instances were broken or blocked during testing (Dec 2026); retry the main one instead.
+const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass-api.de/api/interpreter"];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -38,7 +34,7 @@ async function overpass(query: string): Promise<OsmElement[]> {
         const json = await getJson(
           url,
           { method: "POST", body: new URLSearchParams({ data: query }), headers: { "Content-Type": "application/x-www-form-urlencoded" } },
-          30000,
+          25000,
         );
         if (!Array.isArray(json.elements)) throw new Error(`overpass: ${json.remark ?? "no elements"}`);
         if (json.remark && /runtime error|timed out/i.test(json.remark)) throw new Error(`overpass: ${json.remark}`);

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { loadGoogleLibrary } from "@/lib/google-maps";
+import { pinColors, ringBackground } from "@/lib/pin-colors";
 import { cuisineInfo } from "@/lib/settings";
 import type { LatLon } from "@/lib/types";
 import type { MapViewProps } from "./MapView";
@@ -78,9 +79,13 @@ function GoogleMapCanvas({ mapId, route, stations, candidates, selectedId, user,
     if (!scene) return;
     const { map, AdvancedMarkerElement } = scene;
     const markers: google.maps.marker.AdvancedMarkerElement[] = [];
-    const addPin = (position: LatLon, title: string, className: string, text: string, zIndex: number, onClick?: () => void) => {
+    const addPin = (
+      position: LatLon, title: string, className: string, text: string, zIndex: number,
+      vars: Record<string, string> = {}, onClick?: () => void,
+    ) => {
       const icon = document.createElement("span");
       icon.className = className;
+      for (const [k, v] of Object.entries(vars)) icon.style.setProperty(k, v);
       icon.textContent = text;
       icon.setAttribute("aria-hidden", "true");
       const marker = new AdvancedMarkerElement({
@@ -91,16 +96,18 @@ function GoogleMapCanvas({ mapId, route, stations, candidates, selectedId, user,
       markers.push(marker);
     };
 
-    const activeStations = new Set(candidates.map((c) => c.station.id));
+    const colors = pinColors(candidates);
     if (user) addPin(user, "Dein Standort", "pin-user", "", 0);
     for (const s of stations) {
       const title = /^lade/i.test(s.name) ? s.name : `Ladesäule ${s.name}`;
-      addPin(s, title, `pin-station${activeStations.has(s.id) ? " active" : ""}`, "⚡", 1);
+      const color = colors.station.get(s.id);
+      addPin(s, title, `pin-station${color ? " active" : ""}`, "⚡", 1, color ? { "--pin": color } : {});
     }
     for (const c of candidates) {
       const isSelected = c.id === selectedId;
       addPin(c.restaurant, c.restaurant.name, `pin-food${isSelected ? " selected" : ""}`,
-        cuisineInfo(c.restaurant.cuisines[0]).emoji, isSelected ? 3 : 2, () => select(c.id));
+        cuisineInfo(c.restaurant.cuisines[0]).emoji, isSelected ? 3 : 2,
+        { "--ring": ringBackground(colors.restaurant.get(c.restaurant.id) ?? []) }, () => select(c.id));
     }
 
     return () => {

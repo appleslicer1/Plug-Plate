@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Map as MLMap, Marker, GeoJSONSource } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+import { pinColors, ringBackground } from "@/lib/pin-colors";
 import { cuisineInfo } from "@/lib/settings";
 import type { Candidate, ChargingStation, LatLon } from "@/lib/types";
 
@@ -155,10 +156,12 @@ export default function MapView({ route, stations, candidates, selectedId, user,
     if (!map || !lib) return;
     markers.current.forEach((m) => m.remove());
     markers.current = [];
-    const activeStations = new Set(candidates.map((c) => c.station.id));
+    const colors = pinColors(candidates);
     for (const s of stations) {
       const e = document.createElement("div");
-      e.className = `pin-station${activeStations.has(s.id) ? " active" : ""}`;
+      const color = colors.station.get(s.id);
+      e.className = `pin-station${color ? " active" : ""}`;
+      if (color) e.style.setProperty("--pin", color);
       e.innerHTML = BOLT;
       e.setAttribute("aria-label", /^lade/i.test(s.name) ? s.name : `Ladesäule ${s.name}`);
       markers.current.push(new lib.Marker({ element: e }).setLngLat([s.lon, s.lat]).addTo(map));
@@ -167,6 +170,7 @@ export default function MapView({ route, stations, candidates, selectedId, user,
       const e = document.createElement("button");
       e.type = "button";
       e.className = `pin-food${c.id === selectedId ? " selected" : ""}`;
+      e.style.setProperty("--ring", ringBackground(colors.restaurant.get(c.restaurant.id) ?? []));
       e.textContent = cuisineInfo(c.restaurant.cuisines[0]).emoji;
       e.setAttribute("aria-label", c.restaurant.name);
       e.addEventListener("click", (ev) => {

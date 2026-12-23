@@ -151,7 +151,7 @@ a {
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
 }
 .pin-station.active {
-  background: var(--accent);
+  background: var(--pin, var(--accent));
   width: 32px;
   height: 32px;
 }
@@ -162,14 +162,15 @@ a {
   display: grid;
   place-items: center;
   font-size: 22px;
-  background: #fff;
-  border: 2px solid #ff9500;
+  /* Ring in the color(s) of the matching charging station(s). */
+  border: 3.5px solid transparent;
+  background: linear-gradient(#fff, #fff) padding-box, var(--ring, #ff9500) border-box;
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
   transition: transform 0.2s;
 }
 .pin-food.selected {
   transform: scale(1.35);
-  border-color: var(--accent);
+  box-shadow: 0 0 0 2px #fff, 0 4px 14px rgba(0, 0, 0, 0.4);
   z-index: 2;
 }
 

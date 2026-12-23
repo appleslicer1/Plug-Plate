@@ -13,7 +13,7 @@ import { UserFacingError } from "@/lib/errors";
 import { googleMapsKey } from "@/lib/google-maps";
 import { googlePlacesEnabled } from "@/lib/google-place-client";
 import { effort, sortCandidates } from "@/lib/rank";
-import { CONNECTORS, cuisineInfo, DEFAULT_SETTINGS, MAX_WALK_METERS, QUICK_CUISINES, sanitizeSettings, SORTS } from "@/lib/settings";
+import { cuisineInfo, DEFAULT_SETTINGS, MAX_WALK_METERS, powerSummary, QUICK_CUISINES, sanitizeSettings, SORTS } from "@/lib/settings";
 import type { Candidate, ChargingStation, Cuisine, EmptyReason, FilterSettings, LatLon, PlanEvent, Place, RouteInfo, SortKey } from "@/lib/types";
 
 const MapView = dynamic(() => import("./MapView"), { ssr: false, loading: () => <div className="map" /> });
@@ -342,7 +342,7 @@ export default function App() {
 
   const applySuggestion = (patch: Partial<FilterSettings>) => setSettings((s) => ({ ...s, ...patch }));
 
-  const connectorSummary = settings.connectors.map((c) => CONNECTORS.find((x) => x.id === c)?.label).join("/");
+  const plugSummary = powerSummary(settings);
 
   // ---------- Sheet content ----------
   let header: React.ReactNode;
@@ -533,7 +533,7 @@ export default function App() {
         <button
           type="button"
           className="filter-summary"
-          aria-label={`Filter ändern: ${settings.minChargerPowerKW} kW ${connectorSummary}, höchstens ${settings.maxDetourMinutes} Minuten zusätzliche Fahrzeit, ${settings.maxWalkMeters} Meter zu Fuß`}
+          aria-label={`Filter ändern: ${plugSummary}, höchstens ${settings.maxDetourMinutes} Minuten zusätzliche Fahrzeit, ${settings.maxWalkMeters} Meter zu Fuß`}
           onClick={() => setShowFilter(true)}
         >
           <span className="filter-summary-head">
@@ -544,7 +544,7 @@ export default function App() {
           </span>
           <span className="filter-pills" aria-hidden="true">
             <span className="filter-pill">
-              <Zap size={15} /> {settings.minChargerPowerKW}&nbsp;kW {connectorSummary}
+              <Zap size={15} /> {plugSummary}
             </span>
             <span className="filter-pill">
               <CarFront size={15} /> +{settings.maxDetourMinutes}&nbsp;min

@@ -6,6 +6,7 @@ export const DEFAULT_SETTINGS: FilterSettings = {
   maxDetourMinutes: 10,
   maxWalkMeters: 300,
   minChargerPowerKW: 50,
+  minAcPowerKW: 11,
   connectors: ["ccs2"],
   cuisines: [],
   diets: [],
@@ -16,7 +17,10 @@ export const DEFAULT_SETTINGS: FilterSettings = {
 
 export const RATING_OPTIONS = [0, 3.5, 4, 4.5] as const;
 
-export const POWER_OPTIONS = [22, 50, 150] as const;
+/** DC fast charging (CCS). */
+export const POWER_OPTIONS = [50, 150, 300] as const;
+/** AC charging (Typ 2). */
+export const AC_POWER_OPTIONS = [11, 22] as const;
 
 export const CONNECTORS: { id: ConnectorType; label: string }[] = [
   { id: "ccs2", label: "CCS" },
@@ -26,6 +30,13 @@ export const CONNECTORS: { id: ConnectorType; label: string }[] = [
 
 /** Connectors offered as filter; CHAdeMO is rare in Europe and only shown as station info. */
 export const FILTER_CONNECTORS = CONNECTORS.filter((c) => c.id !== "chademo");
+
+/** Short text like "CCS ≥ 50 kW · Typ 2 ≥ 11 kW" for the selected plugs. */
+export function powerSummary(s: FilterSettings): string {
+  return FILTER_CONNECTORS.filter((c) => s.connectors.includes(c.id))
+    .map((c) => `${c.label} ≥\u00a0${c.id === "type2" ? s.minAcPowerKW : s.minChargerPowerKW}\u00a0kW`)
+    .join(" · ");
+}
 
 export const CUISINES: { id: Cuisine; label: string; emoji: string }[] = [
   { id: "german", label: "Deutsch", emoji: "🥨" },
@@ -80,9 +91,10 @@ export function sanitizeSettings(raw: unknown): FilterSettings {
   return {
     maxDetourMinutes: clamp(s.maxDetourMinutes, 0, 60, 5, d.maxDetourMinutes),
     maxWalkMeters: clamp(s.maxWalkMeters, 100, MAX_WALK_METERS, 100, d.maxWalkMeters),
-    minChargerPowerKW: POWER_OPTIONS.includes(s.minChargerPowerKW as 22)
+    minChargerPowerKW: POWER_OPTIONS.includes(s.minChargerPowerKW as 50)
       ? (s.minChargerPowerKW as number)
       : d.minChargerPowerKW,
+    minAcPowerKW: AC_POWER_OPTIONS.includes(s.minAcPowerKW as 11) ? (s.minAcPowerKW as number) : d.minAcPowerKW,
     connectors: connectors.length ? connectors : d.connectors,
     cuisines: pickList(s.cuisines, CUISINES.map((c) => c.id)),
     diets: pickList(s.diets, DIETS.map((c) => c.id)),

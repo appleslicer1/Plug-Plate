@@ -6,7 +6,7 @@ Web-App (PWA) fürs iPhone: Findet Restaurants, die man während eines Schnellla
 
 - **Route planen** (Start, Ziel, bis zu 2 Zwischenstopps) oder **„Essen in der Nähe“**, jeweils mit Schnellbuttons für Deutsch, Asiatisch, Fastfood und Café. Ein Schnellbutton startet die Suche und speichert die gewählte Küche als Filter.
 - **Wann?** Jetzt los · Später los · „Ich möchte essen um …“ (berechnet die späteste Abfahrt)
-- Filter: zusätzliche Fahrzeit, Fußweg, Ladeleistung, Stecker (CCS, Typ 2), Küche, Ernährung, Öffnungszeiten – bleiben gespeichert
+- Filter: zusätzliche Fahrzeit, Fußweg, Stecker (CCS, Typ 2) mit eigener Mindestleistung (DC ≥ 50/150/300 kW, AC ≥ 11/22 kW), Küche, Ernährung, Öffnungszeiten – bleiben gespeichert
 - Treffer zeigen die gesamte zusätzliche Fahrzeit (zur Ladesäule und zurück auf die Route; bei „Essen in der Nähe“ nur die Hinfahrt), Fußweg (min + m), Ladeleistung und Öffnungsstatus zur Essenszeit (inkl. Feiertage)
 - Sortierung, ❤️ Favoriten
 - Schnellbuttons für die Website (falls hinterlegt) und die Google-Maps-Suche nach dem Restaurant in der Trefferliste und Detailansicht

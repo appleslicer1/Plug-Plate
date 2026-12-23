@@ -2,7 +2,7 @@ import { haversine, nearestIndex, samplePolyline, thin, type Coord } from "./geo
 import { computeVisit, evaluateOpening, fmtTime, latestDeparture } from "./hours";
 import { parseRestaurant, parseStation, type OsmElement } from "./osm";
 import { effort } from "./rank";
-import { CONNECTORS } from "./settings";
+import { AC_POWER_OPTIONS, POWER_OPTIONS, powerSummary } from "./settings";
 
 export { effort, sortCandidates } from "./rank";
 import type {
@@ -110,11 +110,21 @@ export function googleCenters(stations: (LatLon & { driveMin?: number })[], max 
 
 const googleMessage = (e: unknown) => (e instanceof Error && e.message ? e.message : "Google Maps ist gerade nicht erreichbar.");
 
-/** Accepts a charger if connector and power fit. Unknown power is fine for DC plugs (always fast). */
+/**
+ * Accepts a charger if one selected plug reaches its minimum (AC for Typ 2, DC otherwise).
+ * Unknown DC power counts as fast; unknown AC power only passes the lowest AC minimum.
+ */
 export function stationMatches(s: ChargingStation, settings: FilterSettings): boolean {
-  if (!s.connectors.some((c) => settings.connectors.includes(c))) return false;
-  if (s.maxPowerKW !== undefined) return s.maxPowerKW >= settings.minChargerPowerKW;
-  return settings.minChargerPowerKW <= 22 || s.connectors.some((c) => c !== "type2");
+  const hasDC = s.connectors.some((c) => c !== "type2");
+  return s.connectors.some((c) => {
+    if (!settings.connectors.includes(c)) return false;
+    const ac = c === "type2";
+    const min = ac ? settings.minAcPowerKW : settings.minChargerPowerKW;
+    // A station-wide max belongs to the DC plug when there is one, so it says nothing about Typ 2 there.
+    const power = s.powerKW?.[c] ?? (ac && hasDC ? undefined : s.maxPowerKW);
+    if (power !== undefined) return power >= min;
+    return !ac || min <= AC_POWER_OPTIONS[0];
+  });
 }
 
 /** Cuisine must match if chosen. Diets only exclude places that explicitly say "no" (spec 8.2). */
@@ -125,19 +135,18 @@ export function restaurantMatches(r: Restaurant, settings: FilterSettings): bool
   return true;
 }
 
-const connectorLabel = (s: FilterSettings) =>
-  s.connectors.map((c) => CONNECTORS.find((x) => x.id === c)?.label ?? c).join(" / ");
-
 export function emptyReason(code: EmptyReason["code"], s: FilterSettings, nearby: boolean): EmptyReason {
   switch (code) {
     case "noStations":
       return {
         code,
-        message: `Keine Ladesäule mit ${connectorLabel(s)} ab ${s.minChargerPowerKW} kW ${nearby ? "in deiner Nähe" : "an deiner Strecke"} gefunden.`,
+        message: `Keine Ladesäule mit ${powerSummary(s)} ${nearby ? "in deiner Nähe" : "an deiner Strecke"} gefunden.`,
         suggestion:
-          s.minChargerPowerKW > 22
-            ? { label: "Auch langsamere Säulen zeigen", patch: { minChargerPowerKW: 22 } }
-            : s.maxDetourMinutes < 60
+          s.minChargerPowerKW > POWER_OPTIONS[0] || s.minAcPowerKW > AC_POWER_OPTIONS[0]
+            ? { label: "Auch langsamere Säulen zeigen", patch: { minChargerPowerKW: POWER_OPTIONS[0], minAcPowerKW: AC_POWER_OPTIONS[0] } }
+            : !s.connectors.includes("type2")
+              ? { label: "Auch Typ 2 (AC) zeigen", patch: { connectors: [...s.connectors, "type2"] } }
+              : s.maxDetourMinutes < 60
               ? { label: `Umweg gesamt auf ${Math.min(60, s.maxDetourMinutes + 10)} min erhöhen`, patch: { maxDetourMinutes: Math.min(60, s.maxDetourMinutes + 10) } }
               : undefined,
       };

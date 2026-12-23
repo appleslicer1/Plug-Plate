@@ -3,7 +3,7 @@ import { haversine } from "./geo";
 import type { OsmElement } from "./osm";
 import { googleCenters, MAX_STATIONS, plan, routeSections, sortCandidates, stationMatches, type Services } from "./planner";
 import { DEFAULT_SETTINGS } from "./settings";
-import type { Candidate, FilterSettings, LatLon, PlanEvent, Restaurant } from "./types";
+import type { Candidate, ConnectorType, FilterSettings, LatLon, PlanEvent, Restaurant } from "./types";
 
 const A = { lat: 51.0, lon: 12.0, label: "A" };
 const B = { lat: 51.0, lon: 12.5, label: "B" };
@@ -114,7 +114,7 @@ describe("plan", () => {
   it("explains when no charger matches the plug type", async () => {
     const { empty } = await run([station(2, 51, 12.25, { "socket:type2_combo": "no", "socket:type2": "2" })], [R_NEAR]);
     expect(empty?.code).toBe("noStations");
-    expect(empty?.suggestion?.patch).toEqual({ minChargerPowerKW: 22 });
+    expect(empty?.suggestion?.patch).toEqual({ connectors: ["ccs2", "type2"] });
   });
 
   it("drops chargers whose detour is too long", async () => {
@@ -244,8 +244,17 @@ describe("stationMatches", () => {
   const base = { id: "x", name: "x", lat: 0, lon: 0 };
   it("accepts unknown power for DC plugs only", () => {
     expect(stationMatches({ ...base, connectors: ["ccs2"] }, DEFAULT_SETTINGS)).toBe(true);
-    expect(stationMatches({ ...base, connectors: ["type2"] }, { ...DEFAULT_SETTINGS, connectors: ["type2"] })).toBe(false);
+    expect(stationMatches({ ...base, connectors: ["type2"] }, { ...DEFAULT_SETTINGS, connectors: ["type2"], minAcPowerKW: 22 })).toBe(false);
     expect(stationMatches({ ...base, connectors: ["ccs2"], maxPowerKW: 22 }, DEFAULT_SETTINGS)).toBe(false);
+  });
+
+  it("checks AC and DC plugs against their own minimum", () => {
+    const both = { ...DEFAULT_SETTINGS, connectors: ["ccs2", "type2"] as ConnectorType[], minChargerPowerKW: 150, minAcPowerKW: 22 };
+    // Station max is the DC plug's; Typ 2 power stays unknown and fails the 22 kW minimum.
+    expect(stationMatches({ ...base, connectors: ["ccs2", "type2"], maxPowerKW: 50 }, both)).toBe(false);
+    expect(stationMatches({ ...base, connectors: ["ccs2", "type2"], maxPowerKW: 50, powerKW: { type2: 22 } }, both)).toBe(true);
+    expect(stationMatches({ ...base, connectors: ["type2"], maxPowerKW: 22 }, both)).toBe(true);
+    expect(stationMatches({ ...base, connectors: ["type2"] }, { ...both, minAcPowerKW: 11 })).toBe(true);
   });
 });
 

@@ -3,7 +3,7 @@
 import { RotateCcw } from "lucide-react";
 import { haptic } from "@/lib/client";
 import { fmtRating, googlePlacesEnabled } from "@/lib/google-place-client";
-import { CUISINES, DEFAULT_SETTINGS, DIETS, FILTER_CONNECTORS, MAX_WALK_METERS, POWER_OPTIONS, RATING_OPTIONS } from "@/lib/settings";
+import { AC_POWER_OPTIONS, CUISINES, DEFAULT_SETTINGS, DIETS, FILTER_CONNECTORS, MAX_WALK_METERS, POWER_OPTIONS, RATING_OPTIONS } from "@/lib/settings";
 import type { FilterSettings } from "@/lib/types";
 
 type Props = {
@@ -86,9 +86,9 @@ export default function FilterSheet({ value: s, onChange, onClose }: Props) {
         </p>
 
         <div className="group pad">
-          <Slider label="Zusätzliche Fahrzeit höchstens" value={s.maxDetourMinutes} min={0} max={60} step={5} unit="min" onChange={(n) => set({ maxDetourMinutes: n })} />
+          <Slider label="Zusätzliche Fahrzeit max." value={s.maxDetourMinutes} min={0} max={60} step={5} unit="min" onChange={(n) => set({ maxDetourMinutes: n })} />
           <Slider
-            label="Fußweg höchstens"
+            label="Fußweg max."
             value={s.maxWalkMeters}
             min={100}
             max={MAX_WALK_METERS}
@@ -101,21 +101,6 @@ export default function FilterSheet({ value: s, onChange, onClose }: Props) {
 
         <h3 className="section-title">Ladesäule</h3>
         <div className="group pad">
-          <div className="field-label">Mindestens</div>
-          <div className="segmented" role="radiogroup" aria-label="Mindest-Ladeleistung">
-            {POWER_OPTIONS.map((kw) => (
-              <button
-                key={kw}
-                type="button"
-                role="radio"
-                aria-checked={s.minChargerPowerKW === kw}
-                className={s.minChargerPowerKW === kw ? "on" : ""}
-                onClick={() => set({ minChargerPowerKW: kw })}
-              >
-                {kw} kW
-              </button>
-            ))}
-          </div>
           <div className="field-label">Stecker</div>
           <div className="chips">
             {FILTER_CONNECTORS.map((c) => {
@@ -136,6 +121,22 @@ export default function FilterSheet({ value: s, onChange, onClose }: Props) {
               );
             })}
           </div>
+          {s.connectors.includes("ccs2") && (
+            <PowerPicker
+              label="DC-Schnellladen (CCS) mind."
+              options={POWER_OPTIONS}
+              value={s.minChargerPowerKW}
+              onChange={(kw) => set({ minChargerPowerKW: kw })}
+            />
+          )}
+          {s.connectors.includes("type2") && (
+            <PowerPicker
+              label="AC-Laden (Typ 2) mind."
+              options={AC_POWER_OPTIONS}
+              value={s.minAcPowerKW}
+              onChange={(kw) => set({ minAcPowerKW: kw })}
+            />
+          )}
         </div>
 
         <h3 className="section-title">Essen {s.cuisines.length === 0 && <span className="muted">· alles</span>}</h3>
@@ -209,5 +210,37 @@ export default function FilterSheet({ value: s, onChange, onClose }: Props) {
         </div>
       </div>
     </div>
+  );
+}
+
+function PowerPicker({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: readonly number[];
+  value: number;
+  onChange: (kw: number) => void;
+}) {
+  return (
+    <>
+      <div className="field-label">{label}</div>
+      <div className="segmented" role="radiogroup" aria-label={label}>
+        {options.map((kw) => (
+          <button
+            key={kw}
+            type="button"
+            role="radio"
+            aria-checked={value === kw}
+            className={value === kw ? "on" : ""}
+            onClick={() => onChange(kw)}
+          >
+            ≥&nbsp;{kw}&nbsp;kW
+          </button>
+        ))}
+      </div>
+    </>
   );
 }

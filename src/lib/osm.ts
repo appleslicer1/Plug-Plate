@@ -42,8 +42,13 @@ export function parseStation(el: OsmElement): ChargingStation | undefined {
   const c = coordOf(el);
   if (!c || t.amenity !== "charging_station") return undefined;
   const connectors = (Object.keys(SOCKET_KEYS) as ConnectorType[]).filter((k) => present(t[SOCKET_KEYS[k]]));
+  const powerKW: Partial<Record<ConnectorType, number>> = {};
+  for (const k of connectors) {
+    const p = parsePowerKW(t[`${SOCKET_KEYS[k]}:output`]);
+    if (p !== undefined) powerKW[k] = p;
+  }
   const powers = [
-    ...connectors.map((k) => parsePowerKW(t[`${SOCKET_KEYS[k]}:output`])),
+    ...Object.values(powerKW),
     parsePowerKW(t["charging_station:output"]),
     parsePowerKW(t["maxpower"]),
   ].filter((x): x is number => x !== undefined);
@@ -55,6 +60,7 @@ export function parseStation(el: OsmElement): ChargingStation | undefined {
     operatorName: t.operator || t.brand || t.network,
     maxPowerKW: powers.length ? Math.max(...powers) : undefined,
     connectors,
+    ...(Object.keys(powerKW).length ? { powerKW } : {}),
     pointCount: Number.isFinite(capacity) ? capacity : undefined,
   };
 }

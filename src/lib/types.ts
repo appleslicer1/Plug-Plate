@@ -22,7 +22,10 @@ export type SortKey = "effort" | "detour" | "walk";
 export type FilterSettings = {
   maxDetourMinutes: number;
   maxWalkMeters: number;
+  /** Minimum DC power (CCS/CHAdeMO). */
   minChargerPowerKW: number;
+  /** Minimum AC power (Typ 2). */
+  minAcPowerKW: number;
   connectors: ConnectorType[];
   cuisines: Cuisine[];
   diets: Diet[];
@@ -37,6 +40,8 @@ export type ChargingStation = LatLon & {
   name: string;
   operatorName?: string;
   maxPowerKW?: number;
+  /** Power per plug type, if tagged. */
+  powerKW?: Partial<Record<ConnectorType, number>>;
   connectors: ConnectorType[];
   pointCount?: number;
 };

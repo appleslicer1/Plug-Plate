@@ -4,7 +4,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Plug & Plate",
     short_name: "Plug & Plate",
-    description: "Volle Akkus, volle Bäuche – Restaurants zu Fuß an Schnellladern entlang deiner Route.",
+    description: "Voller Akku, voller Bauch – Restaurants zu Fuß an Schnellladern entlang deiner Route.",
     start_url: "/",
     display: "standalone",
     orientation: "portrait",

@@ -457,7 +457,7 @@ export default function App() {
     header = (
       <div className="home-head">
         <h1>Hunger?</h1>
-        <p className="muted">Volle Akkus, volle Bäuche.</p>
+        <p className="muted">Voller Akku, voller Bauch.</p>
       </div>
     );
     body = (

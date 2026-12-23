@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LocateFixed, MapPin, RotateCw, Search, SlidersHorizontal, WifiOff, X } from "lucide-react";
 import BottomSheet, { type Detent } from "./BottomSheet";
 import FilterSheet from "./FilterSheet";
+import Logo from "./Logo";
 import { DetailView, ResultCard } from "./Results";
 import SearchPanel, { MY_LOCATION, type SearchValue, type When } from "./SearchPanel";
 import { deviceId, fmtDuration, fmtKm, getPosition, haptic, useOnline, useStored } from "@/lib/client";
@@ -456,7 +457,7 @@ export default function App() {
     header = (
       <div className="home-head">
         <h1>Hunger?</h1>
-        <p className="muted">Ladepausen sinnvoll nutzen</p>
+        <p className="muted">Volle Akkus, volle Bäuche.</p>
       </div>
     );
     body = (
@@ -517,7 +518,7 @@ export default function App() {
 
       <div className="top-bar">
         <div className="brand glass" aria-label="Plug and Plate">
-          <span aria-hidden="true">⚡️🍽️</span> Plug &amp; Plate
+          <Logo size={26} /> Plug &amp; Plate
         </div>
         {!online && (
           <div className="offline glass" role="status">

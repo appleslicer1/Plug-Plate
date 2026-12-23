@@ -197,9 +197,16 @@ a {
 }
 .brand {
   border-radius: 999px;
-  padding: 10px 16px;
+  padding: 7px 16px 7px 8px;
   font-weight: 700;
   font-size: 17px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.logo {
+  flex: none;
+  border-radius: 50%;
 }
 .offline {
   border-radius: 999px;

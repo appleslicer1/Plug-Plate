@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { classifyGoogleError, googleHoursToOsm, GooglePlaceError, lookupGooglePlace, placeToRestaurant, routeQuery } from "./google-places";
+import { classifyGoogleError, googleHoursToOsm, GooglePlaceError, lookupGooglePlace, placeToRestaurant, dietQuery, routeQuery } from "./google-places";
 
 const restaurant = { name: "Zur Post", lat: 48.1, lon: 11.5 };
 const respond = (status: number, body: unknown) => vi.stubGlobal("fetch", vi.fn(async () => Response.json(body, { status })));
@@ -117,5 +117,7 @@ describe("routeQuery", () => {
   it("adds the chosen diet to the text search", () => {
     expect(routeQuery("italian", ["vegan"])).toBe("italienisches Restaurant vegan");
     expect(routeQuery("italian")).toBe("italienisches Restaurant");
+    expect(dietQuery([], ["vegan", "kosher"])).toBe("Restaurant vegan");
+    expect(dietQuery([], ["kosher"])).toBeUndefined();
   });
 });

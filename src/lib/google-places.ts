@@ -383,10 +383,24 @@ async function callWithDiets(endpoint: string, body: unknown, diets: Diet[], api
 }
 
 /** Text query for a cuisine; a chosen diet steers Google to places mentioning it (e.g. "vegan"). */
+const dietWords = (diets: Diet[]) => diets.map((d) => DIET_QUERY[d]).filter(Boolean).join(" ");
+
 export function routeQuery(cuisine: Cuisine, diets: Diet[] = []) {
-  const words = diets.map((d) => DIET_QUERY[d]).filter(Boolean);
-  return words.length ? `${CUISINE_QUERY[cuisine]} ${words.join(" ")}` : CUISINE_QUERY[cuisine];
+  const words = dietWords(diets);
+  return words ? `${CUISINE_QUERY[cuisine]} ${words}` : CUISINE_QUERY[cuisine];
 }
+
+/** Text query for places near a charger that mention the diet, e.g. "Restaurant vegan"; undefined without such a diet. */
+export function dietQuery(cuisines: Cuisine[], diets: Diet[]) {
+  if (!dietWords(diets)) return undefined;
+  return cuisines.length === 1 ? routeQuery(cuisines[0], diets) : `Restaurant ${dietWords(diets)}`;
+}
+
+const box = (c: LatLon, radiusM: number) => {
+  const dLat = radiusM / 111320;
+  const dLon = radiusM / (111320 * Math.cos((c.lat * Math.PI) / 180));
+  return { low: { latitude: c.lat - dLat, longitude: c.lon - dLon }, high: { latitude: c.lat + dLat, longitude: c.lon + dLon } };
+};
 
 /** Restaurants of the chosen cuisines along a route (Text Search "search along route"). */
 export async function searchGoogleAlongRoute(
@@ -432,5 +446,21 @@ export async function searchGoogleRestaurants(
       }, diets, apiKey),
     ),
   );
-  return collect(responses);
+  // Nearby Search returns only the 20 closest places, so a vegan place a bit further away would be cut off.
+  // A text search ranks by relevance (incl. reviews) and finds those too.
+  const textQuery = dietQuery(cuisines, diets);
+  const dietResponses = textQuery
+    ? await Promise.all(
+        centers.map((c) =>
+          callWithDiets(ENDPOINT, {
+            textQuery,
+            languageCode: "de",
+            regionCode: "de",
+            pageSize: 20,
+            locationRestriction: { rectangle: box(c, radiusM) },
+          }, diets, apiKey).catch(() => null),
+        ),
+      )
+    : [];
+  return collect([...dietResponses, ...responses]);
 }

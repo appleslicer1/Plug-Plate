@@ -48,18 +48,18 @@ export const GOOGLE_MAX_CENTERS = 8;
 const GOOGLE_CLUSTER_M = 200;
 const ROUTE_POLYLINE_POINTS = 120;
 const ROUTE_MAX_CUISINES = 2;
-const ROUTE_SECTION_M = 60000;
-const ROUTE_MAX_SECTIONS = 3;
+// Google returns at most 20 places per call, so sections must be short enough to cover all good inns.
+const ROUTE_SECTION_M = 30000;
+const ROUTE_MAX_CALLS = 8;
 
-/** Splits a route into up to 3 slightly overlapping sections, skipping the very start and end of long trips. */
-export function routeSections(coords: Coord[], distanceM: number): Coord[][] {
-  const n = Math.min(ROUTE_MAX_SECTIONS, Math.max(1, Math.round(distanceM / ROUTE_SECTION_M)));
+/** Splits a route into short, slightly overlapping sections, skipping the very start and end of long trips. */
+export function routeSections(coords: Coord[], distanceM: number, max = ROUTE_MAX_CALLS): Coord[][] {
+  const n = Math.min(max, Math.max(1, Math.round(distanceM / ROUTE_SECTION_M)));
   if (n === 1) return [thin(coords, ROUTE_POLYLINE_POINTS)];
-  const from = 0.05;
   const size = 0.9 / n;
   return Array.from({ length: n }, (_, i) => {
-    const a = Math.floor((from + i * size - 0.02) * coords.length);
-    const b = Math.ceil((from + (i + 1) * size + 0.02) * coords.length);
+    const a = Math.floor((0.05 + (i - 0.15) * size) * coords.length);
+    const b = Math.ceil((0.05 + (i + 1.15) * size) * coords.length);
     return thin(coords.slice(Math.max(0, a), Math.min(coords.length, b)), ROUTE_POLYLINE_POINTS);
   });
 }
@@ -220,11 +220,11 @@ export async function* plan(req: PlanRequest, svc: Services, now = new Date()): 
   let along: Restaurant[] = [];
   if (route && s.cuisines.length && svc.googleRestaurantsAlongRoute) {
     const search = svc.googleRestaurantsAlongRoute.bind(svc);
+    const cuisines = s.cuisines.slice(0, ROUTE_MAX_CUISINES);
     try {
       // Google favours the big cities at both ends, so long routes are searched in sections.
-      const parts = await Promise.all(
-        routeSections(route.coords, route.distanceM).map((part) => search(part, s.cuisines.slice(0, ROUTE_MAX_CUISINES))),
-      );
+      const sections = routeSections(route.coords, route.distanceM, Math.floor(ROUTE_MAX_CALLS / cuisines.length));
+      const parts = await Promise.all(sections.map((part) => search(part, cuisines)));
       along = parts.flat().filter((r) => restaurantMatches(r, s));
     } catch (e) {
       googleFailed = googleMessage(e);

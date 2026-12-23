@@ -12,7 +12,7 @@ import { CUISINES } from "@/lib/settings";
 import type { Cuisine } from "@/lib/types";
 import { parseLatLon } from "@/lib/validate";
 
-const rateLimited = createRateLimit(30);
+const rateLimited = createRateLimit(60);
 const CUISINE_IDS = new Set<string>(CUISINES.map((c) => c.id));
 
 const fail = (code: keyof typeof GOOGLE_PLACE_ERRORS) =>

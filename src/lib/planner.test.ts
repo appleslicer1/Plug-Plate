@@ -203,8 +203,9 @@ describe("plan with Google restaurants", () => {
   it("searches long routes in sections so the middle of the trip is covered", () => {
     const coords = Array.from({ length: 1000 }, (_, i) => [8 + i * 0.003, 49] as [number, number]);
     expect(routeSections(coords, 30000)).toHaveLength(1);
+    expect(routeSections(coords, 240000, 4)).toHaveLength(4);
     const parts = routeSections(coords, 240000);
-    expect(parts).toHaveLength(3);
+    expect(parts).toHaveLength(8);
     expect(parts[0][0][0]).toBeGreaterThan(8.05);
     expect(parts[2].at(-1)![0]).toBeLessThan(10.95);
   });

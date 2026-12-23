@@ -1,0 +1,225 @@
+"use client";
+
+import {
+  ArrowLeft,
+  CarFront,
+  Footprints,
+  Globe,
+  Heart,
+  Navigation,
+  Phone,
+  Timer,
+  Utensils,
+  Volume2,
+  Zap,
+} from "lucide-react";
+import { appleMapsDriveUrl, appleMapsWalkUrl, speak } from "@/lib/client";
+import { CONNECTORS, cuisineInfo, DIETS } from "@/lib/settings";
+import { detourText, openLabel, spokenCandidate } from "@/lib/text";
+import type { Candidate, Place } from "@/lib/types";
+
+const connectorText = (c: Candidate) =>
+  c.station.connectors.map((x) => CONNECTORS.find((k) => k.id === x)?.label ?? x).join(", ");
+
+export function OpenBadge({ c }: { c: Candidate }) {
+  const o = openLabel(c.openState);
+  return <span className={`badge ${o.tone}`}>{o.text}</span>;
+}
+
+export function ResultCard({
+  c,
+  nearby,
+  favorite,
+  onOpen,
+}: {
+  c: Candidate;
+  nearby: boolean;
+  favorite: boolean;
+  onOpen: () => void;
+}) {
+  const info = cuisineInfo(c.restaurant.cuisines[0]);
+  return (
+    <button type="button" className="card" onClick={onOpen} aria-label={spokenCandidate(c, nearby)}>
+      <span className="card-emoji" aria-hidden="true">
+        {info.emoji}
+      </span>
+      <span className="card-main">
+        <span className="card-title">
+          {c.restaurant.name}
+          {favorite && <Heart size={16} className="fav-icon" fill="currentColor" aria-hidden="true" />}
+        </span>
+        <span className="card-sub">
+          {info.label} · <OpenBadge c={c} />
+        </span>
+        <span className="metrics" aria-hidden="true">
+          <span className="metric">
+            <CarFront size={18} /> {detourText(c, nearby)}
+          </span>
+          <span className="metric">
+            <Footprints size={18} /> {c.walkMinutes} min · {c.walkMeters} m
+          </span>
+          <span className="metric">
+            <Zap size={18} /> {c.station.maxPowerKW ? `${c.station.maxPowerKW} kW` : connectorText(c)}
+          </span>
+        </span>
+        {c.restaurant.diets.length > 0 && (
+          <span className="diet-row" aria-hidden="true">
+            {c.restaurant.diets.map((d) => {
+              const x = DIETS.find((y) => y.id === d)!;
+              return (
+                <span key={d} className="diet">
+                  {x.emoji} {x.label}
+                </span>
+              );
+            })}
+          </span>
+        )}
+      </span>
+    </button>
+  );
+}
+
+export function DetailView({
+  c,
+  nearby,
+  destination,
+  waypoints,
+  favorite,
+  onBack,
+  onToggleFavorite,
+  onStartTimer,
+}: {
+  c: Candidate;
+  nearby: boolean;
+  destination?: Place;
+  waypoints: Place[];
+  favorite: boolean;
+  onBack: () => void;
+  onToggleFavorite: () => void;
+  onStartTimer: () => void;
+}) {
+  const info = cuisineInfo(c.restaurant.cuisines[0]);
+  return (
+    <div className="detail">
+      <div className="detail-head">
+        <button type="button" className="text-btn" onClick={onBack}>
+          <ArrowLeft size={22} /> Liste
+        </button>
+        <div className="detail-actions">
+          <button type="button" className="icon-btn" aria-label="Vorlesen" onClick={() => speak(spokenCandidate(c, nearby))}>
+            <Volume2 size={24} />
+          </button>
+          <button
+            type="button"
+            className={`icon-btn${favorite ? " fav" : ""}`}
+            aria-label={favorite ? "Aus Favoriten entfernen" : "Merken"}
+            aria-pressed={favorite}
+            onClick={onToggleFavorite}
+          >
+            <Heart size={24} fill={favorite ? "currentColor" : "none"} />
+          </button>
+        </div>
+      </div>
+
+      <div className="detail-title">
+        <span className="detail-emoji" aria-hidden="true">
+          {info.emoji}
+        </span>
+        <div>
+          <h2>{c.restaurant.name}</h2>
+          <p className="muted">
+            {info.label}
+            {c.restaurant.cuisineRaw && info.id === "other" ? ` · ${c.restaurant.cuisineRaw}` : ""}
+          </p>
+        </div>
+      </div>
+      <OpenBadge c={c} />
+
+      <div className="tiles">
+        <div className="tile">
+          <CarFront size={26} aria-hidden="true" />
+          <strong>{nearby ? `${c.detourMinutes} min` : c.detourMinutes === 0 ? "0 min" : `+${c.detourMinutes} min`}</strong>
+          <span>{nearby ? "Fahrt" : "Umweg"}</span>
+        </div>
+        <div className="tile">
+          <Footprints size={26} aria-hidden="true" />
+          <strong>{c.walkMinutes} min</strong>
+          <span>
+            {c.walkEstimated ? "ca. " : ""}
+            {c.walkMeters} m
+          </span>
+        </div>
+        <div className="tile">
+          <Zap size={26} aria-hidden="true" />
+          <strong>{c.station.maxPowerKW ? `${c.station.maxPowerKW} kW` : "? kW"}</strong>
+          <span>{connectorText(c)}</span>
+        </div>
+      </div>
+
+      <ol className="timeline" aria-label="Zeitplan">
+        {c.departureLatest && (
+          <li>
+            <Navigation size={20} aria-hidden="true" />
+            <span>Losfahren spätestens</span>
+            <strong>{c.departureLatest}</strong>
+          </li>
+        )}
+        <li>
+          <Zap size={20} aria-hidden="true" />
+          <span>An der Ladesäule</span>
+          <strong>{c.arriveStation}</strong>
+        </li>
+        <li>
+          <Utensils size={20} aria-hidden="true" />
+          <span>Essen ab</span>
+          <strong>{c.visitStart}</strong>
+        </li>
+        <li>
+          <CarFront size={20} aria-hidden="true" />
+          <span>Laden fertig</span>
+          <strong>{c.chargeEnd}</strong>
+        </li>
+      </ol>
+
+      <a className="primary-btn" href={appleMapsDriveUrl(c, destination, waypoints)} target="_blank" rel="noopener noreferrer">
+        <Navigation size={24} /> In Apple Karten öffnen
+      </a>
+      <div className="btn-row">
+        <a className="secondary-btn" href={appleMapsWalkUrl(c)} target="_blank" rel="noopener noreferrer">
+          <Footprints size={22} /> Fußweg
+        </a>
+        <button type="button" className="secondary-btn" onClick={onStartTimer}>
+          <Timer size={22} /> Lade-Timer
+        </button>
+      </div>
+
+      <div className="group pad station-info">
+        <div className="field-label">Ladesäule</div>
+        <p>
+          <strong>{c.station.name}</strong>
+          {c.station.operatorName && c.station.operatorName !== c.station.name ? ` · ${c.station.operatorName}` : ""}
+        </p>
+        <p className="muted">
+          {connectorText(c)}
+          {c.station.pointCount ? ` · ${c.station.pointCount} Ladepunkte` : ""}
+        </p>
+      </div>
+
+      {(c.restaurant.website || c.restaurant.phone) && (
+        <div className="btn-row">
+          {c.restaurant.website && (
+            <a className="secondary-btn" href={c.restaurant.website} target="_blank" rel="noopener noreferrer">
+              <Globe size={22} /> Website
+            </a>
+          )}
+          {c.restaurant.phone && (
+            <a className="secondary-btn" href={`tel:${c.restaurant.phone.replace(/[^+\d]/g, "")}`}>
+              <Phone size={22} /> Anrufen
+            </a>
+          )}
+        </div>
+      )}
+      {c.restaurant.openingHours && <p className="footnote">Öffnungszeiten laut OpenStreetMap: {c.restaurant.openingHours}</p>}
+    </div>
+  );
+}

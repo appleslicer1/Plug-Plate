@@ -1,0 +1,187 @@
+"use client";
+
+import { RotateCcw } from "lucide-react";
+import { haptic } from "@/lib/client";
+import { CONNECTORS, CUISINES, DEFAULT_SETTINGS, DIETS, POWER_OPTIONS } from "@/lib/settings";
+import type { FilterSettings } from "@/lib/types";
+
+type Props = {
+  value: FilterSettings;
+  onChange: (v: FilterSettings) => void;
+  onClose: () => void;
+};
+
+function Slider({
+  label,
+  value,
+  min,
+  max,
+  step,
+  unit,
+  hint,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  unit: string;
+  hint?: string;
+  onChange: (n: number) => void;
+}) {
+  return (
+    <label className="slider">
+      <div className="slider-head">
+        <span>{label}</span>
+        <strong>
+          {value} {unit}
+        </strong>
+      </div>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        aria-valuetext={`${value} ${unit}`}
+        onChange={(e) => {
+          haptic(5);
+          onChange(Number(e.target.value));
+        }}
+      />
+      {hint && <small>{hint}</small>}
+    </label>
+  );
+}
+
+function toggle<T>(list: T[], item: T) {
+  return list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
+}
+
+export default function FilterSheet({ value: s, onChange, onClose }: Props) {
+  const set = (patch: Partial<FilterSettings>) => {
+    haptic();
+    onChange({ ...s, ...patch });
+  };
+
+  return (
+    <div className="modal" role="dialog" aria-modal="true" aria-label="Filter">
+      <header className="modal-head">
+        <button type="button" className="text-btn" onClick={() => set(DEFAULT_SETTINGS)}>
+          <RotateCcw size={18} /> Zurücksetzen
+        </button>
+        <h2>Filter</h2>
+        <button type="button" className="text-btn strong" onClick={onClose}>
+          Fertig
+        </button>
+      </header>
+      <div className="modal-body">
+        <p className="summary-big" aria-live="polite">
+          {s.maxDetourMinutes} min Umweg · {s.maxWalkMeters} m zu Fuß
+        </p>
+
+        <div className="group pad">
+          <Slider label="Umweg höchstens" value={s.maxDetourMinutes} min={0} max={60} step={5} unit="min" onChange={(n) => set({ maxDetourMinutes: n })} />
+          <Slider
+            label="Fußweg höchstens"
+            value={s.maxWalkMeters}
+            min={100}
+            max={1000}
+            step={100}
+            unit="m"
+            hint={`≈ ${Math.ceil(s.maxWalkMeters / 80)} min gehen`}
+            onChange={(n) => set({ maxWalkMeters: n })}
+          />
+          <Slider label="Ladezeit" value={s.chargingMinutes} min={10} max={90} step={5} unit="min" onChange={(n) => set({ chargingMinutes: n })} />
+        </div>
+
+        <h3 className="section-title">Ladesäule</h3>
+        <div className="group pad">
+          <div className="field-label">Mindestens</div>
+          <div className="segmented" role="radiogroup" aria-label="Mindest-Ladeleistung">
+            {POWER_OPTIONS.map((kw) => (
+              <button
+                key={kw}
+                type="button"
+                role="radio"
+                aria-checked={s.minChargerPowerKW === kw}
+                className={s.minChargerPowerKW === kw ? "on" : ""}
+                onClick={() => set({ minChargerPowerKW: kw })}
+              >
+                {kw} kW
+              </button>
+            ))}
+          </div>
+          <div className="field-label">Stecker</div>
+          <div className="chips">
+            {CONNECTORS.map((c) => {
+              const on = s.connectors.includes(c.id);
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  aria-pressed={on}
+                  className={`chip${on ? " on" : ""}`}
+                  onClick={() => {
+                    const next = toggle(s.connectors, c.id);
+                    if (next.length) set({ connectors: next });
+                  }}
+                >
+                  ⚡ {c.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <h3 className="section-title">Essen {s.cuisines.length === 0 && <span className="muted">· alles</span>}</h3>
+        <div className="chips">
+          {CUISINES.map((c) => {
+            const on = s.cuisines.includes(c.id);
+            return (
+              <button key={c.id} type="button" aria-pressed={on} className={`chip${on ? " on" : ""}`} onClick={() => set({ cuisines: toggle(s.cuisines, c.id) })}>
+                <span aria-hidden="true">{c.emoji}</span> {c.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <h3 className="section-title">Ernährung</h3>
+        <div className="chips">
+          {DIETS.map((d) => {
+            const on = s.diets.includes(d.id);
+            return (
+              <button key={d.id} type="button" aria-pressed={on} className={`chip${on ? " on" : ""}`} onClick={() => set({ diets: toggle(s.diets, d.id) })}>
+                <span aria-hidden="true">{d.emoji}</span> {d.label}
+              </button>
+            );
+          })}
+        </div>
+        <p className="footnote">Nicht jedes Restaurant macht Angaben. Orte ohne Angabe bleiben sichtbar, passende stehen weiter oben.</p>
+
+        <h3 className="section-title">Öffnungszeiten</h3>
+        <div className="group pad">
+          <label className="switch-row">
+            <span>Geschlossene ausblenden</span>
+            <input
+              type="checkbox"
+              role="switch"
+              checked={s.requireOpenAtVisit}
+              onChange={(e) => set({ requireOpenAtVisit: e.target.checked })}
+            />
+          </label>
+          <Slider
+            label="Offen mindestens noch"
+            value={s.openingBufferMinutes}
+            min={0}
+            max={60}
+            step={5}
+            unit="min"
+            onChange={(n) => set({ openingBufferMinutes: n })}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,368 @@
+import { haversine, nearestIndex, samplePolyline, thin, type Coord } from "./geo";
+import { computeVisit, evaluateOpening, fmtTime, latestDeparture } from "./hours";
+import { parseRestaurant, parseStation, type OsmElement } from "./osm";
+import { effort } from "./rank";
+import { CONNECTORS } from "./settings";
+
+export { effort, sortCandidates } from "./rank";
+import type {
+  Candidate,
+  ChargingStation,
+  EmptyReason,
+  FilterSettings,
+  LatLon,
+  PlanEvent,
+  PlanRequest,
+  Restaurant,
+} from "./types";
+
+export type RouteResult = {
+  coords: Coord[];
+  durationSec: number;
+  distanceM: number;
+  legDurationsSec: number[];
+  /** Snapped locations of all route points (start, waypoints, destination). */
+  waypoints: LatLon[];
+};
+
+export type TableResult = { durations: (number | null)[][]; distances?: (number | null)[][] };
+
+/** External data sources behind an interface so they can be mocked. */
+export interface Services {
+  route(points: LatLon[]): Promise<RouteResult>;
+  table(points: LatLon[], profile: "car" | "foot", sources: number[], destinations: number[]): Promise<TableResult>;
+  overpass(query: string): Promise<OsmElement[]>;
+}
+
+export const MAX_STATIONS = 60;
+const MAX_TABLE_COORDS = 100;
+const MAX_RESTAURANTS_PER_STATION = 25;
+const WALK_DETOUR_FACTOR = 1.3;
+const WALK_SPEED_MPS = 1.3;
+
+const SOCKET_TAG: Record<string, string> = {
+  ccs2: "socket:type2_combo",
+  type2: "socket:type2",
+  chademo: "socket:chademo",
+};
+
+const r5 = (n: number) => Math.round(n * 1e5) / 1e5;
+
+export function stationQuery(settings: FilterSettings, area: string): string {
+  const parts = settings.connectors.map((c) => `nwr["amenity"="charging_station"]["${SOCKET_TAG[c]}"](${area});`);
+  return `[out:json][timeout:25];(${parts.join("")});out center tags;`;
+}
+
+export function restaurantQuery(stations: LatLon[], radiusM: number): string {
+  const parts = stations.map(
+    (s) => `nwr["amenity"~"^(restaurant|fast_food|cafe)$"]["name"](around:${radiusM},${r5(s.lat)},${r5(s.lon)});`,
+  );
+  return `[out:json][timeout:25];(${parts.join("")});out center tags;`;
+}
+
+/** Accepts a charger if connector and power fit. Unknown power is fine for DC plugs (always fast). */
+export function stationMatches(s: ChargingStation, settings: FilterSettings): boolean {
+  if (!s.connectors.some((c) => settings.connectors.includes(c))) return false;
+  if (s.maxPowerKW !== undefined) return s.maxPowerKW >= settings.minChargerPowerKW;
+  return settings.minChargerPowerKW <= 22 || s.connectors.some((c) => c !== "type2");
+}
+
+/** Cuisine must match if chosen. Diets only exclude places that explicitly say "no" (spec 8.2). */
+export function restaurantMatches(r: Restaurant, settings: FilterSettings): boolean {
+  if (settings.cuisines.length && !r.cuisines.some((c) => settings.cuisines.includes(c))) return false;
+  if (settings.diets.some((d) => r.dietsNo.includes(d))) return false;
+  return true;
+}
+
+const connectorLabel = (s: FilterSettings) =>
+  s.connectors.map((c) => CONNECTORS.find((x) => x.id === c)?.label ?? c).join(" / ");
+
+export function emptyReason(code: EmptyReason["code"], s: FilterSettings, nearby: boolean): EmptyReason {
+  switch (code) {
+    case "noStations":
+      return {
+        code,
+        message: `Keine Ladesäule mit ${connectorLabel(s)} ab ${s.minChargerPowerKW} kW ${nearby ? "in deiner Nähe" : "an deiner Strecke"} gefunden.`,
+        suggestion:
+          s.minChargerPowerKW > 22
+            ? { label: "Auch langsamere Säulen zeigen", patch: { minChargerPowerKW: 22 } }
+            : s.maxDetourMinutes < 60
+              ? { label: `Umweg auf ${Math.min(60, s.maxDetourMinutes + 10)} min erhöhen`, patch: { maxDetourMinutes: Math.min(60, s.maxDetourMinutes + 10) } }
+              : undefined,
+      };
+    case "noStationsInDetour": {
+      const next = Math.min(60, s.maxDetourMinutes + 10);
+      return {
+        code,
+        message: `Alle passenden Ladesäulen sind mehr als ${s.maxDetourMinutes} min ${nearby ? "entfernt" : "Umweg"}.`,
+        suggestion: s.maxDetourMinutes < 60 ? { label: `${next} min erlauben`, patch: { maxDetourMinutes: next } } : undefined,
+      };
+    }
+    case "noRestaurants": {
+      const next = Math.min(1000, s.maxWalkMeters + 300);
+      return {
+        code,
+        message: `Kein Restaurant in ${s.maxWalkMeters} m Fußweg rund um die Ladesäulen.`,
+        suggestion: s.maxWalkMeters < 1000 ? { label: `${next} m Fußweg erlauben`, patch: { maxWalkMeters: next } } : undefined,
+      };
+    }
+    case "filtered":
+      return {
+        code,
+        message: "Kein Restaurant passt zu deiner Küche oder Ernährung.",
+        suggestion: { label: "Alle Küchen zeigen", patch: { cuisines: [], diets: [] } },
+      };
+    case "closed":
+      return {
+        code,
+        message: "Zu deiner Essenszeit ist alles in der Nähe geschlossen.",
+        suggestion: { label: "Geschlossene trotzdem zeigen", patch: { requireOpenAtVisit: false } },
+      };
+    case "tooLate":
+      return { code, message: "Für diese Essenszeit müsstest du schon losgefahren sein. Wähle eine spätere Zeit." };
+  }
+}
+
+type StationWithDrive = ChargingStation & { detourMin: number; driveMin: number };
+
+/**
+ * Core algorithm (spec section 4). Yields events so the UI can show the route
+ * and first hits while the rest is still being computed.
+ */
+export async function* plan(req: PlanRequest, svc: Services, now = new Date()): AsyncGenerator<PlanEvent> {
+  const s = req.settings;
+  const nearby = !req.destination;
+  const points: LatLon[] = [req.start, ...(req.waypoints ?? []).slice(0, 2), ...(req.destination ? [req.destination] : [])];
+
+  // 1. Base route
+  let route: RouteResult | undefined;
+  if (!nearby) {
+    route = await svc.route(points);
+    yield { type: "route", route: { coords: thin(route.coords, 1500), durationSec: route.durationSec, distanceM: route.distanceM } };
+  }
+
+  // 2. Charging stations along the route (or around the start)
+  yield { type: "progress", step: "Ladesäulen suchen" };
+  let area: string;
+  let radius: number;
+  if (route) {
+    radius = Math.min(10000, Math.max(1000, s.maxDetourMinutes * 400));
+    const step = Math.max(5000, route.distanceM / 150);
+    const line = samplePolyline(route.coords, route.distanceM < 20000 ? 1000 : step);
+    area = `around:${radius},${line.map((c) => `${r5(c[1])},${r5(c[0])}`).join(",")}`;
+  } else {
+    radius = Math.min(25000, Math.max(2000, Math.max(5, s.maxDetourMinutes) * 800));
+    area = `around:${radius},${r5(req.start.lat)},${r5(req.start.lon)}`;
+  }
+  const seen = new Set<string>();
+  let stations = (await svc.overpass(stationQuery(s, area)))
+    .map(parseStation)
+    .filter((x): x is ChargingStation => !!x && !seen.has(x.id) && !!seen.add(x.id))
+    .filter((x) => stationMatches(x, s));
+
+  if (stations.length === 0) {
+    yield { type: "empty", reason: emptyReason("noStations", s, nearby) };
+    yield { type: "done" };
+    return;
+  }
+
+  // Coarse prefilter: straight-line distance to the route.
+  const routeThin = route ? thin(route.coords, 2000) : [];
+  const withDist = stations.map((st) => ({
+    st,
+    dist: route ? nearestIndex(routeThin, st).distance : haversine(req.start, st),
+  }));
+  stations = withDist
+    .filter((x) => x.dist <= radius * 1.2)
+    .sort((a, b) => a.dist - b.dist)
+    .slice(0, MAX_STATIONS)
+    .map((x) => x.st);
+
+  // 3. Exact detour via one routing table call (spec 4.5).
+  yield { type: "progress", step: "Umwege berechnen" };
+  let withDrive: StationWithDrive[] = [];
+  if (route) {
+    const legPts = route.waypoints;
+    const idx = legPts.map((p) => nearestIndex(route.coords, p).index);
+    const all = [...legPts, ...stations];
+    const ids = all.map((_, i) => i);
+    const t = await svc.table(all, "car", ids, ids);
+    const n = legPts.length;
+    stations.forEach((st, j) => {
+      const si = n + j;
+      const ci = nearestIndex(route.coords, st).index;
+      let leg = 0;
+      while (leg < n - 2 && ci > idx[leg + 1]) leg++;
+      const toS = t.durations[leg]?.[si];
+      const fromS = t.durations[si]?.[leg + 1];
+      if (toS == null || fromS == null) return;
+      const legDur = route.legDurationsSec[leg] ?? 0;
+      const before = route.legDurationsSec.slice(0, leg).reduce((a, b) => a + b, 0);
+      withDrive.push({
+        ...st,
+        detourMin: Math.max(0, Math.round((toS + fromS - legDur) / 60)),
+        driveMin: Math.round((before + toS) / 60),
+      });
+    });
+    withDrive = withDrive.filter((x) => x.detourMin <= s.maxDetourMinutes);
+  } else {
+    const t = await svc.table([req.start, ...stations], "car", [0], stations.map((_, i) => i + 1));
+    stations.forEach((st, j) => {
+      const d = t.durations[0]?.[j];
+      if (d == null) return;
+      const m = Math.round(d / 60);
+      withDrive.push({ ...st, detourMin: m, driveMin: m });
+    });
+    withDrive = withDrive.filter((x) => x.detourMin <= Math.max(5, s.maxDetourMinutes));
+  }
+
+  if (withDrive.length === 0) {
+    yield { type: "empty", reason: emptyReason("noStationsInDetour", s, nearby) };
+    yield { type: "done" };
+    return;
+  }
+  withDrive.sort((a, b) => a.detourMin - b.detourMin);
+  yield { type: "stations", stations: withDrive };
+
+  // 4. Restaurants within walking radius of the remaining chargers.
+  yield { type: "progress", step: "Restaurants suchen" };
+  const rSeen = new Set<string>();
+  const restaurants = (await svc.overpass(restaurantQuery(withDrive, s.maxWalkMeters)))
+    .map(parseRestaurant)
+    .filter((x): x is Restaurant => !!x && !rSeen.has(x.id) && !!rSeen.add(x.id));
+  if (restaurants.length === 0) {
+    yield { type: "empty", reason: emptyReason("noRestaurants", s, nearby) };
+    yield { type: "done" };
+    return;
+  }
+  const matching = restaurants.filter((r) => restaurantMatches(r, s));
+  if (matching.length === 0) {
+    yield { type: "empty", reason: emptyReason("filtered", s, nearby) };
+    yield { type: "done" };
+    return;
+  }
+
+  // 5. Verify walking distance and stream results per charger.
+  yield { type: "progress", step: "Fußwege prüfen" };
+  const departure = req.departure ? new Date(req.departure) : now;
+  const mealTime = req.mealTime ? new Date(req.mealTime) : undefined;
+  const best = new Map<string, Candidate>();
+  const counts = { total: 0, closed: 0, tooLate: 0 };
+
+  const buildCandidate = (st: StationWithDrive, r: Restaurant, walkM: number, walkSec: number, estimated: boolean) => {
+    const walkMinutes = Math.max(1, Math.ceil(walkSec / 60));
+    let visit = computeVisit(departure, st.driveMin, s.chargingMinutes, walkMinutes);
+    let departureLatest: string | undefined;
+    if (mealTime) {
+      const dep = latestDeparture(mealTime, st.driveMin, walkMinutes);
+      if (dep.getTime() < now.getTime() - 2 * 60000) {
+        counts.tooLate++;
+        return undefined;
+      }
+      departureLatest = fmtTime(dep);
+      visit = computeVisit(dep, st.driveMin, s.chargingMinutes, walkMinutes);
+    }
+    const openState = evaluateOpening(r.openingHours, visit.visitStart, s.openingBufferMinutes);
+    if (s.requireOpenAtVisit && (openState.kind === "closed" || openState.kind === "closingSoon")) {
+      counts.closed++;
+      return undefined;
+    }
+    const { detourMin, driveMin, ...station } = st;
+    const c: Candidate = {
+      id: `${r.id}@${st.id}`,
+      station,
+      restaurant: r,
+      detourMinutes: detourMin,
+      driveToStationMinutes: driveMin,
+      walkMeters: Math.round(walkM / 10) * 10,
+      walkMinutes,
+      walkEstimated: estimated,
+      arriveStation: fmtTime(visit.arriveStation),
+      chargeEnd: fmtTime(visit.chargeEnd),
+      visitStart: fmtTime(visit.visitStart),
+      departureLatest,
+      openState,
+    };
+    return c;
+  };
+
+  // Pair each charger with nearby matching restaurants (straight line first).
+  const pairs = withDrive
+    .map((st) => ({
+      st,
+      near: matching
+        .map((r) => ({ r, d: haversine(st, r) }))
+        .filter((x) => x.d <= s.maxWalkMeters)
+        .sort((a, b) => a.d - b.d)
+        .slice(0, MAX_RESTAURANTS_PER_STATION),
+    }))
+    .filter((p) => p.near.length > 0);
+
+  // One batched walking table for the best chargers; public routers throttle parallel calls.
+  const coords: LatLon[] = [];
+  const index = new Map<string, number>();
+  const add = (key: string, p: LatLon) => {
+    if (!index.has(key)) {
+      index.set(key, coords.length);
+      coords.push(p);
+    }
+  };
+  for (const p of pairs) {
+    const extra = 1 + p.near.filter((x) => !index.has(`r:${x.r.id}`)).length;
+    if (coords.length + extra > MAX_TABLE_COORDS) break;
+    add(`s:${p.st.id}`, p.st);
+    p.near.forEach((x) => add(`r:${x.r.id}`, x.r));
+  }
+  const srcKeys = [...index.keys()].filter((k) => k.startsWith("s:"));
+  const dstKeys = [...index.keys()].filter((k) => k.startsWith("r:"));
+  let walkTable: TableResult | undefined;
+  if (srcKeys.length) {
+    try {
+      walkTable = await svc.table(
+        coords,
+        "foot",
+        srcKeys.map((k) => index.get(k)!),
+        dstKeys.map((k) => index.get(k)!),
+      );
+    } catch {
+      walkTable = undefined;
+    }
+  }
+  const walkOf = (st: ChargingStation, r: Restaurant, straight: number) => {
+    const row = srcKeys.indexOf(`s:${st.id}`);
+    const col = dstKeys.indexOf(`r:${r.id}`);
+    const sec = walkTable && row >= 0 && col >= 0 ? walkTable.durations[row]?.[col] : null;
+    if (sec == null) {
+      const m = straight * WALK_DETOUR_FACTOR;
+      return { m, sec: m / WALK_SPEED_MPS, est: true };
+    }
+    const m = walkTable?.distances?.[row]?.[col];
+    return { m: m ?? sec * WALK_SPEED_MPS, sec, est: false };
+  };
+
+  let sent = 0;
+  for (const { st, near } of pairs) {
+    const batch: Candidate[] = [];
+    for (const x of near) {
+      const w = walkOf(st, x.r, x.d);
+      if (w.m > s.maxWalkMeters) continue;
+      counts.total++;
+      const c = buildCandidate(st, x.r, w.m, w.sec, w.est);
+      if (!c) continue;
+      const prev = best.get(x.r.id);
+      if (prev && effort(prev) <= effort(c)) continue;
+      best.set(x.r.id, c);
+      batch.push(c);
+    }
+    if (batch.length) {
+      sent += batch.length;
+      yield { type: "candidates", candidates: batch };
+    }
+  }
+
+  if (sent === 0) {
+    const code = counts.total === 0 ? "noRestaurants" : counts.tooLate >= counts.closed ? "tooLate" : "closed";
+    yield { type: "empty", reason: emptyReason(code, s, nearby) };
+  }
+  yield { type: "done" };
+}

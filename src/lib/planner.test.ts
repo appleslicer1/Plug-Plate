@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+import { haversine } from "./geo";
+import type { OsmElement } from "./osm";
+import { plan, sortCandidates, stationMatches, type Services } from "./planner";
+import { DEFAULT_SETTINGS } from "./settings";
+import type { Candidate, FilterSettings, LatLon, PlanEvent } from "./types";
+
+const A = { lat: 51.0, lon: 12.0, label: "A" };
+const B = { lat: 51.0, lon: 12.5, label: "B" };
+const NOW = new Date("2026-12-17T11:00:00Z"); // Thu 12:00 Berlin
+
+const CAR_MPS = 25;
+const FOOT_MPS = 1.3;
+
+function mock(stations: OsmElement[], restaurants: OsmElement[]): Services {
+  return {
+    async route(points: LatLon[]) {
+      const coords = Array.from({ length: 51 }, (_, i) => [12 + i * 0.01, 51] as [number, number]);
+      const dist = haversine(points[0], points[points.length - 1]);
+      return { coords, distanceM: dist, durationSec: dist / CAR_MPS, legDurationsSec: [dist / CAR_MPS], waypoints: points };
+    },
+    async table(points, profile, sources, destinations) {
+      const v = profile === "car" ? CAR_MPS : FOOT_MPS;
+      const m = sources.map((s) => destinations.map((d) => haversine(points[s], points[d]) * (profile === "foot" ? 1.1 : 1)));
+      return { distances: m, durations: m.map((row) => row.map((x) => x / v)) };
+    },
+    async overpass(q) {
+      return q.includes("charging_station") ? stations : restaurants;
+    },
+  };
+}
+
+const station = (id: number, lat: number, lon: number, extra: Record<string, string> = {}): OsmElement => ({
+  type: "node",
+  id,
+  lat,
+  lon,
+  tags: { amenity: "charging_station", "socket:type2_combo": "2", "socket:type2_combo:output": "150 kW", ...extra },
+});
+const resto = (id: number, lat: number, lon: number, tags: Record<string, string> = {}): OsmElement => ({
+  type: "node",
+  id,
+  lat,
+  lon,
+  tags: { amenity: "restaurant", name: `R${id}`, cuisine: "italian", opening_hours: "Mo-Su 11:00-23:00", ...tags },
+});
+
+async function run(stations: OsmElement[], restaurants: OsmElement[], patch: Partial<FilterSettings> = {}, extra = {}) {
+  const events: PlanEvent[] = [];
+  for await (const e of plan({ start: A, destination: B, settings: { ...DEFAULT_SETTINGS, ...patch }, ...extra }, mock(stations, restaurants), NOW))
+    events.push(e);
+  const candidates = events.flatMap((e) => (e.type === "candidates" ? e.candidates : []));
+  const empty = events.find((e) => e.type === "empty");
+  return { events, candidates, empty: empty?.type === "empty" ? empty.reason : undefined };
+}
+
+// Station right on the route at km ~17, restaurant ~110 m north of it.
+const S1 = station(1, 51.0, 12.25);
+const R_NEAR = resto(10, 51.001, 12.25);
+
+describe("plan", () => {
+  it("streams route first and finds a candidate with times", async () => {
+    const { events, candidates } = await run([S1], [R_NEAR]);
+    expect(events[0].type).toBe("route");
+    expect(events.at(-1)?.type).toBe("done");
+    expect(candidates).toHaveLength(1);
+    const c = candidates[0];
+    expect(c.restaurant.name).toBe("R10");
+    expect(c.detourMinutes).toBe(0);
+    expect(c.walkMeters).toBeGreaterThan(100);
+    expect(c.walkMeters).toBeLessThanOrEqual(300);
+    expect(c.walkMinutes).toBe(2);
+    expect(c.arriveStation).toBe("12:12");
+    expect(c.visitStart).toBe("12:14");
+    expect(c.chargeEnd).toBe("12:42");
+    expect(c.openState).toMatchObject({ kind: "open", closesAt: "23:00" });
+  });
+
+  it("excludes restaurants beyond the walking limit", async () => {
+    const { candidates, empty } = await run([S1], [resto(11, 51.004, 12.25)]); // ~450 m
+    expect(candidates).toHaveLength(0);
+    expect(empty?.code).toBe("noRestaurants");
+    expect(empty?.suggestion?.patch).toEqual({ maxWalkMeters: 600 });
+  });
+
+  it("hides closed restaurants or only marks them, depending on the setting", async () => {
+    const closed = resto(12, 51.001, 12.2501, { opening_hours: "Mo-Su 18:00-22:00" });
+    const hidden = await run([S1], [closed]);
+    expect(hidden.candidates).toHaveLength(0);
+    expect(hidden.empty?.code).toBe("closed");
+    const marked = await run([S1], [closed], { requireOpenAtVisit: false });
+    expect(marked.candidates[0].openState).toEqual({ kind: "closed", opensAt: "18:00" });
+  });
+
+  it("keeps restaurants with unknown opening hours", async () => {
+    const { candidates } = await run([S1], [resto(13, 51.001, 12.25, { opening_hours: "" })]);
+    expect(candidates[0].openState.kind).toBe("unknown");
+  });
+
+  it("explains when no charger matches the plug type", async () => {
+    const { empty } = await run([station(2, 51, 12.25, { "socket:type2_combo": "no", "socket:type2": "2" })], [R_NEAR]);
+    expect(empty?.code).toBe("noStations");
+    expect(empty?.suggestion?.patch).toEqual({ minChargerPowerKW: 22 });
+  });
+
+  it("drops chargers whose detour is too long", async () => {
+    // ~8 km off the route -> about 11 min extra driving.
+    const { empty } = await run([station(3, 51.07, 12.25)], [resto(14, 51.071, 12.25)], { maxDetourMinutes: 10 });
+    expect(empty?.code).toBe("noStationsInDetour");
+  });
+
+  it("applies cuisine filter and diet 'no' tags but keeps unknown diets", async () => {
+    const list = [
+      resto(20, 51.001, 12.25, { cuisine: "burger" }),
+      resto(21, 51.0005, 12.2502, { "diet:vegan": "no" }),
+      resto(22, 51.0008, 12.2498),
+    ];
+    const { candidates } = await run([S1], list, { cuisines: ["italian"], diets: ["vegan"] });
+    expect(candidates.map((c) => c.restaurant.name)).toEqual(["R22"]);
+    const none = await run([S1], [list[0]], { cuisines: ["asian"] });
+    expect(none.empty?.code).toBe("filtered");
+  });
+
+  it("computes latest departure for a meal time and rejects past ones", async () => {
+    const meal = new Date("2026-12-17T12:00:00Z").toISOString(); // 13:00 Berlin
+    const ok = await run([S1], [R_NEAR], {}, { mealTime: meal });
+    expect(ok.candidates[0].departureLatest).toBe("12:46");
+    expect(ok.candidates[0].visitStart).toBe("13:00");
+    const late = await run([S1], [R_NEAR], {}, { mealTime: new Date("2026-12-17T11:05:00Z").toISOString() });
+    expect(late.empty?.code).toBe("tooLate");
+  });
+});
+
+describe("stationMatches", () => {
+  const base = { id: "x", name: "x", lat: 0, lon: 0 };
+  it("accepts unknown power for DC plugs only", () => {
+    expect(stationMatches({ ...base, connectors: ["ccs2"] }, DEFAULT_SETTINGS)).toBe(true);
+    expect(stationMatches({ ...base, connectors: ["type2"] }, { ...DEFAULT_SETTINGS, connectors: ["type2"] })).toBe(false);
+    expect(stationMatches({ ...base, connectors: ["ccs2"], maxPowerKW: 22 }, DEFAULT_SETTINGS)).toBe(false);
+  });
+});
+
+describe("sortCandidates", () => {
+  const c = (name: string, detour: number, walkM: number, walkMin: number, open = "open"): Candidate =>
+    ({
+      id: name,
+      restaurant: { name, diets: [] },
+      detourMinutes: detour,
+      walkMeters: walkM,
+      walkMinutes: walkMin,
+      openState: { kind: open },
+    }) as unknown as Candidate;
+  const list = [c("a", 8, 100, 1), c("b", 2, 400, 5), c("c", 4, 200, 2), c("d", 0, 50, 1, "closed")];
+
+  it("sorts by effort, detour and walk, open places first", () => {
+    expect(sortCandidates(list, "effort").map((x) => x.id)).toEqual(["c", "a", "b", "d"]);
+    expect(sortCandidates(list, "detour").map((x) => x.id)).toEqual(["b", "c", "a", "d"]);
+    expect(sortCandidates(list, "walk").map((x) => x.id)).toEqual(["a", "c", "b", "d"]);
+  });
+});

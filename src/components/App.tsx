@@ -1,0 +1,494 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Dices, LocateFixed, MapPin, RotateCw, Search, SlidersHorizontal, Utensils, Volume2, WifiOff, X, Zap } from "lucide-react";
+import BottomSheet, { type Detent } from "./BottomSheet";
+import ChargeTimer from "./ChargeTimer";
+import FilterSheet from "./FilterSheet";
+import { DetailView, ResultCard } from "./Results";
+import SearchPanel, { MY_LOCATION, type SearchValue, type When } from "./SearchPanel";
+import { deviceId, fmtDuration, fmtKm, getPosition, haptic, speak, streamPlan, useOnline, useStored } from "@/lib/client";
+import { effort, sortCandidates } from "@/lib/rank";
+import { CONNECTORS, DEFAULT_SETTINGS, sanitizeSettings, SORTS } from "@/lib/settings";
+import { spokenCandidate } from "@/lib/text";
+import type { Candidate, ChargingStation, EmptyReason, FilterSettings, LatLon, Place, RouteInfo, SortKey } from "@/lib/types";
+
+const MapView = dynamic(() => import("./MapView"), { ssr: false, loading: () => <div className="map" /> });
+
+type Search = SearchValue & { nearby: boolean };
+type Snapshot = { key: string; at: number; route?: RouteInfo; stations: ChargingStation[]; candidates: Candidate[] };
+type Timer = { endsAt: number; totalMin: number; place: string } | null;
+
+const searchKey = (s: Search, settings: FilterSettings) =>
+  JSON.stringify([s.nearby, s.start?.lat, s.start?.lon, s.destination?.lat, s.destination?.lon, s.waypoints.map((w) => [w.lat, w.lon]), s.when, settings]);
+
+/** Turns "HH:MM" into the next future occurrence (today or tomorrow). */
+function nextTime(hhmm: string): Date {
+  const [h, m] = hhmm.split(":").map(Number);
+  const d = new Date();
+  d.setHours(h, m, 0, 0);
+  if (d.getTime() < Date.now() - 5 * 60000) d.setDate(d.getDate() + 1);
+  return d;
+}
+
+function useDarkMode() {
+  const [dark, setDark] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const update = () => setDark(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+  return dark;
+}
+
+export default function App() {
+  const [settings, setSettings, settingsLoaded] = useStored<FilterSettings>("pp.settings", DEFAULT_SETTINGS, sanitizeSettings);
+  const [recents, setRecents] = useStored<Place[]>("pp.recents", []);
+  const [favorites, setFavorites] = useStored<Candidate[]>("pp.favorites", []);
+  const [timer, setTimer] = useStored<Timer>("pp.timer", null);
+  const [snapshot, setSnapshot] = useStored<Snapshot | null>("pp.last", null);
+  const [sort, setSort] = useStored<SortKey>("pp.sort", "effort");
+
+  const dark = useDarkMode();
+  const online = useOnline();
+  const [user, setUser] = useState<LatLon>();
+  const [search, setSearch] = useState<Search>();
+  const [route, setRoute] = useState<RouteInfo>();
+  const [stations, setStations] = useState<ChargingStation[]>([]);
+  const [found, setFound] = useState<Map<string, Candidate>>(new Map());
+  const [loading, setLoading] = useState(false);
+  const [step, setStep] = useState("");
+  const [error, setError] = useState<string>();
+  const [empty, setEmpty] = useState<EmptyReason>();
+  const [staleAt, setStaleAt] = useState<number>();
+  const [selectedId, setSelectedId] = useState<string>();
+  const [viewingFavorite, setViewingFavorite] = useState(false);
+  const [detent, setDetent] = useState<Detent>("medium");
+  const [sheetH, setSheetH] = useState(400);
+  const [showSearch, setShowSearch] = useState(false);
+  const [showFilter, setShowFilter] = useState(false);
+  const [rolling, setRolling] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+
+  // Locate the user once (silently; errors only matter when needed).
+  useEffect(() => {
+    getPosition().then(setUser).catch(() => {});
+  }, []);
+
+  // Sync favorites from Neon (local copy stays the source of truth offline).
+  useEffect(() => {
+    fetch("/api/favorites", { headers: { "x-device-id": deviceId() } })
+      .then((r) => r.json())
+      .then((j) => {
+        if (j.stored && Array.isArray(j.favorites) && j.favorites.length) {
+          setFavorites((local) => {
+            const ids = new Set(local.map((f) => f.restaurant.id));
+            return [...local, ...(j.favorites as Candidate[]).filter((f) => f?.restaurant && !ids.has(f.restaurant.id))];
+          });
+        }
+      })
+      .catch(() => {});
+  }, [setFavorites]);
+
+  const candidates = useMemo(() => sortCandidates([...found.values()], sort, settings.diets), [found, sort, settings.diets]);
+  const listForDetail = viewingFavorite ? favorites : candidates;
+  const selected = listForDetail.find((c) => c.id === selectedId);
+  const isFav = (c: Candidate) => favorites.some((f) => f.restaurant.id === c.restaurant.id);
+
+  const run = useCallback(
+    async (s: Search, cfg: FilterSettings) => {
+      abortRef.current?.abort();
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
+      setLoading(true);
+      setError(undefined);
+      setEmpty(undefined);
+      setStaleAt(undefined);
+      setSelectedId(undefined);
+      setViewingFavorite(false);
+      setFound(new Map());
+      setStations([]);
+      setStep("Route berechnen");
+      if (!s.destination) setRoute(undefined);
+
+      let start = s.start;
+      if (!start || start.label === MY_LOCATION || !Number.isFinite(start.lat)) {
+        try {
+          setStep("Standort bestimmen");
+          const p = await getPosition();
+          setUser(p);
+          start = { ...p, label: MY_LOCATION };
+        } catch {
+          setLoading(false);
+          setError("Dein Standort ist nicht freigegeben. Bitte gib einen Startpunkt ein.");
+          return;
+        }
+      }
+      if (ctrl.signal.aborted) return;
+
+      const when: When = s.when;
+      const t = when.mode === "now" ? undefined : nextTime(when.time).toISOString();
+      const key = searchKey(s, cfg);
+      const acc: Snapshot = { key, at: Date.now(), stations: [], candidates: [] };
+      const merged = new Map<string, Candidate>();
+      try {
+        await streamPlan(
+          {
+            start,
+            destination: s.destination,
+            waypoints: s.waypoints,
+            departure: when.mode === "depart" ? t : undefined,
+            mealTime: when.mode === "meal" ? t : undefined,
+            settings: cfg,
+          },
+          ctrl.signal,
+          (e) => {
+            if (ctrl.signal.aborted) return;
+            switch (e.type) {
+              case "route":
+                setRoute(e.route);
+                acc.route = e.route;
+                break;
+              case "progress":
+                setStep(e.step);
+                break;
+              case "stations":
+                setStations(e.stations);
+                acc.stations = e.stations;
+                break;
+              case "candidates":
+                for (const c of e.candidates) {
+                  const prev = merged.get(c.restaurant.id);
+                  if (!prev || effort(c) < effort(prev)) merged.set(c.restaurant.id, c);
+                }
+                setFound(new Map(merged));
+                break;
+              case "empty":
+                setEmpty(e.reason);
+                break;
+              case "error":
+                setError(e.message);
+                break;
+            }
+          },
+        );
+        if (!ctrl.signal.aborted) {
+          acc.candidates = [...merged.values()];
+          if (acc.candidates.length) setSnapshot(acc);
+          haptic(15);
+        }
+      } catch (e) {
+        if ((e as Error).name === "AbortError") return;
+        if (snapshot && snapshot.key === key) {
+          setRoute(snapshot.route);
+          setStations(snapshot.stations);
+          setFound(new Map(snapshot.candidates.map((c) => [c.restaurant.id, c])));
+          setStaleAt(snapshot.at);
+          setError("Keine Verbindung. Du siehst die letzten Ergebnisse.");
+        } else {
+          setError(navigator.onLine ? "Der Server antwortet gerade nicht. Bitte nochmal versuchen." : "Keine Internetverbindung.");
+        }
+      } finally {
+        if (!ctrl.signal.aborted) setLoading(false);
+      }
+    },
+    [setSnapshot, snapshot],
+  );
+
+  // Re-run when filters change while results are shown (spec 4: cancel running work).
+  const settingsRef = useRef(settings);
+  useEffect(() => {
+    if (!settingsLoaded || settingsRef.current === settings) return;
+    settingsRef.current = settings;
+    if (!search) return;
+    const t = setTimeout(() => run(search, settings), 500);
+    return () => clearTimeout(t);
+  }, [settings, settingsLoaded, search, run]);
+
+  const startSearch = (v: SearchValue) => {
+    const s: Search = { ...v, nearby: !v.destination };
+    setShowSearch(false);
+    setSearch(s);
+    setDetent("medium");
+    if (v.destination) {
+      setRecents((r) => [v.destination!, ...r.filter((x) => x.label !== v.destination!.label)].slice(0, 5));
+    }
+    run(s, settings);
+  };
+
+  const nearbySearch = () => startSearch({ start: undefined, destination: undefined, waypoints: [], when: { mode: "now", time: "" } });
+
+  const closeResults = () => {
+    abortRef.current?.abort();
+    setSearch(undefined);
+    setRoute(undefined);
+    setStations([]);
+    setFound(new Map());
+    setError(undefined);
+    setEmpty(undefined);
+    setLoading(false);
+    setSelectedId(undefined);
+  };
+
+  const toggleFavorite = (c: Candidate) => {
+    haptic();
+    const headers = { "x-device-id": deviceId(), "Content-Type": "application/json" };
+    if (isFav(c)) {
+      setFavorites((f) => f.filter((x) => x.restaurant.id !== c.restaurant.id));
+      fetch(`/api/favorites?id=${encodeURIComponent(c.restaurant.id)}`, { method: "DELETE", headers }).catch(() => {});
+    } else {
+      setFavorites((f) => [c, ...f].slice(0, 50));
+      fetch("/api/favorites", { method: "PUT", headers, body: JSON.stringify({ ...c, id: c.restaurant.id }) }).catch(() => {});
+    }
+  };
+
+  const select = (id: string, fromFavorites = false) => {
+    haptic();
+    setViewingFavorite(fromFavorites);
+    setSelectedId(id);
+    setDetent("large");
+  };
+
+  const readTop = () => {
+    const top = candidates[0];
+    if (!top) return;
+    speak(`Bester Tipp: ${spokenCandidate(top, !!search?.nearby)}.`);
+  };
+
+  const surprise = () => {
+    if (!candidates.length) return;
+    setRolling(true);
+    haptic(30);
+    setTimeout(() => {
+      setRolling(false);
+      const pick = candidates[Math.floor(Math.random() * candidates.length)];
+      select(pick.id);
+    }, 650);
+  };
+
+  const applySuggestion = (patch: Partial<FilterSettings>) => setSettings((s) => ({ ...s, ...patch }));
+
+  const filterSummary = `${settings.minChargerPowerKW} kW ${settings.connectors.map((c) => CONNECTORS.find((x) => x.id === c)?.label).join("/")} · ${settings.maxDetourMinutes} min Umweg · ${settings.maxWalkMeters} m zu Fuß`;
+
+  // ---------- Sheet content ----------
+  let header: React.ReactNode;
+  let body: React.ReactNode;
+
+  if (selected) {
+    header = null;
+    body = (
+      <DetailView
+        c={selected}
+        nearby={viewingFavorite ? !selected.detourMinutes : !!search?.nearby}
+        destination={viewingFavorite ? undefined : search?.destination}
+        waypoints={viewingFavorite ? [] : (search?.waypoints ?? [])}
+        favorite={isFav(selected)}
+        onBack={() => {
+          setSelectedId(undefined);
+          setDetent("medium");
+        }}
+        onToggleFavorite={() => toggleFavorite(selected)}
+        onStartTimer={() => {
+          haptic();
+          setTimer({ endsAt: Date.now() + settings.chargingMinutes * 60000, totalMin: settings.chargingMinutes, place: selected.restaurant.name });
+        }}
+      />
+    );
+  } else if (search) {
+    const title = search.nearby
+      ? search.start && search.start.label !== MY_LOCATION
+        ? `Rund um ${search.start.label}`
+        : "In deiner Nähe"
+      : search.destination?.label;
+    header = (
+      <div className="results-head">
+        <div className="results-title">
+          <div>
+            <h2>{title}</h2>
+            <p className="muted">
+              {route ? `${fmtDuration(route.durationSec)} · ${fmtKm(route.distanceM)} · ` : ""}
+              {loading ? step + " …" : `${candidates.length} ${candidates.length === 1 ? "Treffer" : "Treffer"}`}
+            </p>
+          </div>
+          <button type="button" className="icon-btn" aria-label="Suche schließen" onClick={closeResults}>
+            <X size={24} />
+          </button>
+        </div>
+        {loading && <div className="progress" aria-hidden="true" />}
+        {candidates.length > 0 && (
+          <div className="toolbar">
+            <div className="segmented" role="radiogroup" aria-label="Sortierung">
+              {SORTS.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={sort === s.id}
+                  className={sort === s.id ? "on" : ""}
+                  onClick={() => {
+                    haptic();
+                    setSort(s.id);
+                  }}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+            <button type="button" className="icon-btn tinted" aria-label="Besten Tipp vorlesen" onClick={readTop}>
+              <Volume2 size={24} />
+            </button>
+            <button type="button" className={`icon-btn tinted${rolling ? " rolling" : ""}`} aria-label="Überrasch mich" onClick={surprise}>
+              <Dices size={24} />
+            </button>
+          </div>
+        )}
+      </div>
+    );
+    body = (
+      <>
+        {error && (
+          <div className="notice error" role="alert">
+            {staleAt ? <WifiOff size={22} /> : null}
+            <p>{error}</p>
+            {!staleAt && (
+              <button type="button" className="secondary-btn" onClick={() => (error.includes("Standort") ? setShowSearch(true) : run(search, settings))}>
+                {error.includes("Standort") ? (
+                  <>
+                    <MapPin size={20} /> Start eingeben
+                  </>
+                ) : (
+                  <>
+                    <RotateCw size={20} /> Nochmal
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+        )}
+        {empty && !loading && candidates.length === 0 && (
+          <div className="notice" role="status">
+            <span className="notice-emoji" aria-hidden="true">
+              🤷
+            </span>
+            <p>{empty.message}</p>
+            {empty.suggestion && (
+              <button type="button" className="primary-btn" onClick={() => applySuggestion(empty.suggestion!.patch)}>
+                {empty.suggestion.label}
+              </button>
+            )}
+          </div>
+        )}
+        {loading && candidates.length === 0 && (
+          <div className="skeletons" aria-label="Lädt">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="skeleton" />
+            ))}
+          </div>
+        )}
+        <div className="list">
+          {candidates.map((c) => (
+            <ResultCard key={c.id} c={c} nearby={search.nearby} favorite={isFav(c)} onOpen={() => select(c.id)} />
+          ))}
+        </div>
+        {candidates.length > 0 && <p className="footnote center">Daten © OpenStreetMap-Mitwirkende</p>}
+      </>
+    );
+  } else {
+    header = (
+      <div className="home-head">
+        <h1>Hunger unterwegs?</h1>
+        <p className="muted">Laden und gut essen – ganz in der Nähe.</p>
+      </div>
+    );
+    body = (
+      <div className="home">
+        <button type="button" className="search-field" onClick={() => setShowSearch(true)}>
+          <Search size={24} /> Wohin fährst du?
+        </button>
+        <button type="button" className="primary-btn hero" onClick={nearbySearch}>
+          <span className="hero-icons" aria-hidden="true">
+            <Zap size={26} />
+            <Utensils size={26} />
+          </span>
+          Essen in der Nähe
+        </button>
+        <button type="button" className="filter-summary" onClick={() => setShowFilter(true)}>
+          <SlidersHorizontal size={20} /> {filterSummary}
+        </button>
+        {favorites.length > 0 && (
+          <>
+            <h3 className="section-title">Gemerkt ❤️</h3>
+            <div className="list">
+              {favorites.map((c) => (
+                <ResultCard key={c.id} c={c} nearby={false} favorite onOpen={() => select(c.id, true)} />
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <main className="app">
+      <MapView
+        route={route?.coords}
+        stations={stations}
+        candidates={viewingFavorite && selected ? [selected] : candidates}
+        selectedId={selectedId}
+        user={user}
+        dark={dark}
+        bottomInset={sheetH}
+        onSelect={(id) => select(id)}
+      />
+
+      <div className="top-bar">
+        <div className="brand glass" aria-label="Plug and Plate">
+          <span aria-hidden="true">⚡️🍽️</span> Plug &amp; Plate
+        </div>
+        {!online && (
+          <div className="offline glass" role="status">
+            <WifiOff size={18} /> Offline
+          </div>
+        )}
+        <div className="top-actions">
+          <button type="button" className="icon-btn glass" aria-label="Filter" onClick={() => setShowFilter(true)}>
+            <SlidersHorizontal size={24} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn glass"
+            aria-label="Mein Standort"
+            onClick={() =>
+              getPosition()
+                .then((p) => setUser({ ...p }))
+                .catch(() => setError("Standort nicht verfügbar"))
+            }
+          >
+            <LocateFixed size={24} />
+          </button>
+        </div>
+      </div>
+
+      <BottomSheet detent={detent} onDetent={setDetent} header={header} onHeight={setSheetH}>
+        {body}
+      </BottomSheet>
+
+      {showSearch && (
+        <SearchPanel
+          initial={search ? search : { waypoints: [], when: { mode: "now", time: "" } }}
+          user={user}
+          recents={recents}
+          onClose={() => setShowSearch(false)}
+          onSubmit={startSearch}
+        />
+      )}
+      {showFilter && <FilterSheet value={settings} onChange={setSettings} onClose={() => setShowFilter(false)} />}
+      {timer && <ChargeTimer {...timer} onClose={() => setTimer(null)} />}
+
+    </main>
+  );
+}

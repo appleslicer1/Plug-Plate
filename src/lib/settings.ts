@@ -1,0 +1,83 @@
+import type { ConnectorType, Cuisine, Diet, FilterSettings, SortKey } from "./types";
+
+export const DEFAULT_SETTINGS: FilterSettings = {
+  maxDetourMinutes: 10,
+  maxWalkMeters: 300,
+  chargingMinutes: 30,
+  minChargerPowerKW: 50,
+  connectors: ["ccs2"],
+  cuisines: [],
+  diets: [],
+  requireOpenAtVisit: true,
+  openingBufferMinutes: 15,
+};
+
+export const POWER_OPTIONS = [22, 50, 150] as const;
+
+export const CONNECTORS: { id: ConnectorType; label: string }[] = [
+  { id: "ccs2", label: "CCS" },
+  { id: "type2", label: "Typ 2" },
+  { id: "chademo", label: "CHAdeMO" },
+];
+
+export const CUISINES: { id: Cuisine; label: string; emoji: string }[] = [
+  { id: "german", label: "Deutsch", emoji: "🥨" },
+  { id: "italian", label: "Italienisch", emoji: "🍝" },
+  { id: "pizza", label: "Pizza", emoji: "🍕" },
+  { id: "burger", label: "Burger", emoji: "🍔" },
+  { id: "asian", label: "Asiatisch", emoji: "🍜" },
+  { id: "turkish", label: "Türkisch", emoji: "🥙" },
+  { id: "greek", label: "Griechisch", emoji: "🫒" },
+  { id: "indian", label: "Indisch", emoji: "🍛" },
+  { id: "mexican", label: "Mexikanisch", emoji: "🌮" },
+  { id: "cafe", label: "Café", emoji: "☕️" },
+];
+
+export const DIETS: { id: Diet; label: string; emoji: string }[] = [
+  { id: "vegan", label: "Vegan", emoji: "🌱" },
+  { id: "vegetarian", label: "Vegetarisch", emoji: "🥗" },
+  { id: "gluten_free", label: "Glutenfrei", emoji: "🌾" },
+  { id: "lactose_free", label: "Laktosefrei", emoji: "🥛" },
+  { id: "halal", label: "Halal", emoji: "☪️" },
+  { id: "kosher", label: "Koscher", emoji: "✡️" },
+];
+
+export const SORTS: { id: SortKey; label: string }[] = [
+  { id: "effort", label: "Am schnellsten" },
+  { id: "detour", label: "Wenig Umweg" },
+  { id: "walk", label: "Kurzer Fußweg" },
+];
+
+export function cuisineInfo(c: Cuisine) {
+  return CUISINES.find((x) => x.id === c) ?? { id: "other" as const, label: "Restaurant", emoji: "🍽️" };
+}
+
+const clamp = (v: unknown, min: number, max: number, step: number, fallback: number) => {
+  const n = typeof v === "number" && Number.isFinite(v) ? v : fallback;
+  return Math.min(max, Math.max(min, Math.round(n / step) * step));
+};
+
+function pickList<T extends string>(v: unknown, allowed: readonly T[]): T[] {
+  if (!Array.isArray(v)) return [];
+  return [...new Set(v.filter((x): x is T => allowed.includes(x as T)))];
+}
+
+/** Validates untrusted settings (from storage or request body) and fills defaults. */
+export function sanitizeSettings(raw: unknown): FilterSettings {
+  const s = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const d = DEFAULT_SETTINGS;
+  const connectors = pickList(s.connectors, CONNECTORS.map((c) => c.id));
+  return {
+    maxDetourMinutes: clamp(s.maxDetourMinutes, 0, 60, 5, d.maxDetourMinutes),
+    maxWalkMeters: clamp(s.maxWalkMeters, 100, 1000, 100, d.maxWalkMeters),
+    chargingMinutes: clamp(s.chargingMinutes, 10, 90, 5, d.chargingMinutes),
+    minChargerPowerKW: POWER_OPTIONS.includes(s.minChargerPowerKW as 22)
+      ? (s.minChargerPowerKW as number)
+      : d.minChargerPowerKW,
+    connectors: connectors.length ? connectors : d.connectors,
+    cuisines: pickList(s.cuisines, CUISINES.map((c) => c.id)),
+    diets: pickList(s.diets, DIETS.map((c) => c.id)),
+    requireOpenAtVisit: typeof s.requireOpenAtVisit === "boolean" ? s.requireOpenAtVisit : d.requireOpenAtVisit,
+    openingBufferMinutes: clamp(s.openingBufferMinutes, 0, 60, 5, d.openingBufferMinutes),
+  };
+}

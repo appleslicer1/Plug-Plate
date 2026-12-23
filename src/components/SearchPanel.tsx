@@ -1,0 +1,264 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Clock, LocateFixed, MapPin, Plus, Search, Utensils, X } from "lucide-react";
+import type { LatLon, Place } from "@/lib/types";
+
+export type When = { mode: "now" | "depart" | "meal"; time: string };
+export type SearchValue = { start?: Place; destination?: Place; waypoints: Place[]; when: When };
+
+type Props = {
+  initial: SearchValue;
+  user?: LatLon;
+  recents: Place[];
+  onClose: () => void;
+  onSubmit: (v: SearchValue) => void;
+};
+
+export const MY_LOCATION = "Mein Standort";
+
+function PlaceInput({
+  label,
+  value,
+  placeholder,
+  near,
+  autoFocus,
+  recents,
+  allowMyLocation,
+  onChange,
+  onRemove,
+}: {
+  label: string;
+  value?: Place;
+  placeholder: string;
+  near?: LatLon;
+  autoFocus?: boolean;
+  recents: Place[];
+  allowMyLocation?: boolean;
+  onChange: (p?: Place) => void;
+  onRemove?: () => void;
+}) {
+  const [text, setText] = useState(value?.label ?? "");
+  const [focused, setFocused] = useState(false);
+  const [results, setResults] = useState<Place[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string>();
+  const ctrl = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reflect externally picked places
+    if (value) setText(value.label);
+  }, [value]);
+
+  useEffect(() => {
+    const q = text.trim();
+    if (!focused || q.length < 2 || q === value?.label) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setResults([]);
+      return;
+    }
+    const t = setTimeout(async () => {
+      ctrl.current?.abort();
+      const c = new AbortController();
+      ctrl.current = c;
+      setLoading(true);
+      setError(undefined);
+      try {
+        const p = new URLSearchParams({ q });
+        if (near) {
+          p.set("lat", String(near.lat));
+          p.set("lon", String(near.lon));
+        }
+        const res = await fetch(`/api/geocode?${p}`, { signal: c.signal });
+        const j = await res.json();
+        setResults(j.places ?? []);
+        if (j.error) setError(j.error);
+      } catch (e) {
+        if ((e as Error).name !== "AbortError") setError("Keine Verbindung");
+      } finally {
+        setLoading(false);
+      }
+    }, 250);
+    return () => clearTimeout(t);
+  }, [text, focused, near, value?.label]);
+
+  const pick = (p?: Place) => {
+    onChange(p);
+    setResults([]);
+    setFocused(false);
+    (document.activeElement as HTMLElement | null)?.blur();
+  };
+
+  const showRecents = focused && text.trim().length < 2 && (recents.length > 0 || allowMyLocation);
+
+  return (
+    <div className="place">
+      <label className="place-row">
+        <span className="place-label">{label}</span>
+        <input
+          className="place-input"
+          value={text}
+          placeholder={placeholder}
+          autoFocus={autoFocus}
+          enterKeyHint="search"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          onFocus={(e) => {
+            setFocused(true);
+            e.target.select();
+          }}
+          onBlur={() => setTimeout(() => setFocused(false), 150)}
+          onChange={(e) => {
+            setText(e.target.value);
+            if (value) onChange(undefined);
+          }}
+        />
+        {onRemove ? (
+          <button type="button" className="icon-btn small" aria-label={`${label} entfernen`} onClick={onRemove}>
+            <X size={20} />
+          </button>
+        ) : text ? (
+          <button type="button" className="icon-btn small" aria-label="Eingabe löschen" onClick={() => { setText(""); onChange(undefined); }}>
+            <X size={20} />
+          </button>
+        ) : null}
+      </label>
+      {(results.length > 0 || showRecents || loading || error) && (
+        <ul className="suggest" role="listbox">
+          {loading && results.length === 0 && <li className="suggest-hint">Suche …</li>}
+          {error && <li className="suggest-hint">{error}</li>}
+          {showRecents && allowMyLocation && (
+            <li>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pick({ label: MY_LOCATION, lat: NaN, lon: NaN })}>
+                <LocateFixed size={22} className="tint" />
+                <span>{MY_LOCATION}</span>
+              </button>
+            </li>
+          )}
+          {(showRecents ? recents : results).map((p, i) => (
+            <li key={`${p.lat},${p.lon},${i}`}>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(p)}>
+                {showRecents ? <Clock size={22} className="muted" /> : <MapPin size={22} className="muted" />}
+                <span>
+                  {p.label}
+                  {p.sub && <small>{p.sub}</small>}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function defaultTime() {
+  const d = new Date(Date.now() + 60 * 60000);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(Math.floor(d.getMinutes() / 5) * 5).padStart(2, "0")}`;
+}
+
+export default function SearchPanel({ initial, user, recents, onClose, onSubmit }: Props) {
+  const [v, setV] = useState<SearchValue>(() => ({
+    ...initial,
+    start: initial.start ?? { label: MY_LOCATION, lat: NaN, lon: NaN },
+    when: { ...initial.when, time: initial.when.time || defaultTime() },
+  }));
+
+  // Without destination we search around the chosen start (needs a real place, not GPS).
+  const canGo = !!v.start && (!!v.destination || Number.isFinite(v.start.lat));
+
+  return (
+    <div className="modal" role="dialog" aria-modal="true" aria-label="Route planen">
+      <header className="modal-head">
+        <button type="button" className="text-btn" onClick={onClose}>
+          Abbrechen
+        </button>
+        <h2>Route</h2>
+        <span style={{ width: 80 }} />
+      </header>
+      <div className="modal-body">
+        <div className="group">
+          <PlaceInput
+            label="Von"
+            value={v.start}
+            placeholder="Start"
+            near={user}
+            recents={recents}
+            allowMyLocation
+            onChange={(p) => setV({ ...v, start: p })}
+          />
+          {v.waypoints.map((w, i) => (
+            <PlaceInput
+              key={i}
+              label={`Stopp ${i + 1}`}
+              value={w.label ? w : undefined}
+              placeholder="Zwischenstopp"
+              near={user}
+              recents={recents}
+              onChange={(p) => setV({ ...v, waypoints: v.waypoints.map((x, j) => (j === i ? (p ?? { label: "", lat: NaN, lon: NaN }) : x)) })}
+              onRemove={() => setV({ ...v, waypoints: v.waypoints.filter((_, j) => j !== i) })}
+            />
+          ))}
+          <PlaceInput
+            label="Nach"
+            value={v.destination}
+            placeholder="Wohin fährst du?"
+            near={user}
+            recents={recents}
+            autoFocus={!v.destination}
+            onChange={(p) => setV({ ...v, destination: p })}
+          />
+        </div>
+        {v.waypoints.length < 2 && (
+          <button
+            type="button"
+            className="row-btn"
+            onClick={() => setV({ ...v, waypoints: [...v.waypoints, { label: "", lat: NaN, lon: NaN }] })}
+          >
+            <Plus size={22} /> Zwischenstopp
+          </button>
+        )}
+
+        <h3 className="section-title">Wann?</h3>
+        <div className="segmented big" role="radiogroup" aria-label="Zeitpunkt">
+          {(
+            [
+              ["now", "Jetzt los"],
+              ["depart", "Später los"],
+              ["meal", "Essen um"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={v.when.mode === id}
+              className={v.when.mode === id ? "on" : ""}
+              onClick={() => setV({ ...v, when: { ...v.when, mode: id } })}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {v.when.mode !== "now" && (
+          <label className="time-row">
+            {v.when.mode === "meal" ? <Utensils size={24} /> : <Clock size={24} />}
+            <span>{v.when.mode === "meal" ? "Ich möchte essen um" : "Abfahrt um"}</span>
+            <input type="time" value={v.when.time} onChange={(e) => setV({ ...v, when: { ...v.when, time: e.target.value } })} />
+          </label>
+        )}
+      </div>
+      <footer className="modal-foot">
+        <button
+          type="button"
+          className="primary-btn"
+          disabled={!canGo}
+          onClick={() => onSubmit({ ...v, waypoints: v.waypoints.filter((w) => Number.isFinite(w.lat)) })}
+        >
+          <Search size={24} /> Essen finden
+        </button>
+      </footer>
+    </div>
+  );
+}

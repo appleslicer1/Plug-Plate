@@ -59,7 +59,7 @@ const CAR = ["https://router.project-osrm.org/route/v1/driving", "https://routin
 async function route(points: LatLon[]): Promise<RouteResult> {
   const path = points.map(fmt).join(";");
   return cached(`rt:${hash(path)}`, 24 * 3600, async () => {
-    let json: { code: string; routes?: { geometry: { coordinates: Coord[] }; duration: number; distance: number; legs: { duration: number }[] }[]; waypoints?: { location: Coord }[] } | undefined;
+    let json: { code: string; routes?: { geometry: { coordinates: Coord[] }; duration: number; distance: number; legs: { duration: number; distance: number }[] }[]; waypoints?: { location: Coord }[] } | undefined;
     for (const base of CAR) {
       try {
         json = await getJson(`${base}/${path}?overview=full&geometries=geojson`);
@@ -75,6 +75,7 @@ async function route(points: LatLon[]): Promise<RouteResult> {
       durationSec: r.duration,
       distanceM: r.distance,
       legDurationsSec: r.legs.map((l) => l.duration),
+      legDistancesM: r.legs.map((l) => l.distance),
       waypoints: (json!.waypoints ?? []).map((w) => ({ lon: w.location[0], lat: w.location[1] })),
     };
   });

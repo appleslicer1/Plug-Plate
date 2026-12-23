@@ -32,19 +32,26 @@ function spokenOpen(s: OpenState) {
   }
 }
 
+export function fmtKm(m: number) {
+  const km = m / 1000;
+  return `${km.toLocaleString("de-DE", { maximumFractionDigits: km < 10 ? 1 : 0 })} km`;
+}
+
+/** Compact card text: distance to the charger, then drive time (nearby) or extra time (route). */
 export function detourText(c: Candidate, nearby: boolean) {
-  if (nearby) return `${c.detourMinutes} min hin`;
-  return `Umweg gesamt ${c.detourMinutes === 0 ? "0" : `+${c.detourMinutes}`} min`;
+  const time = nearby ? `${c.detourMinutes} min` : `${c.detourMinutes === 0 ? "±0" : `+${c.detourMinutes}`} min`;
+  return c.driveToStationMeters === undefined ? time : `${fmtKm(c.driveToStationMeters)} · ${time}`;
 }
 
 /** Sentence for VoiceOver and the read-aloud button (spec 6). */
 export function spokenCandidate(c: Candidate, nearby: boolean) {
   const kind = cuisineInfo(c.restaurant.cuisines[0]).label;
-  const detour = nearby
+  const km = c.driveToStationMeters === undefined ? "" : `${fmtKm(c.driveToStationMeters).replace("km", "Kilometer")} entfernt, `;
+  const detour = km + (nearby
     ? `${c.detourMinutes} Minuten Fahrt`
     : c.detourMinutes === 0
       ? "kein Umweg gesamt"
-      : `Umweg gesamt ${c.detourMinutes} Minuten`;
+      : `Umweg gesamt ${c.detourMinutes} Minuten`);
   const diets = c.restaurant.diets
     .map((d) => DIETS.find((x) => x.id === d)?.label)
     .filter(Boolean)

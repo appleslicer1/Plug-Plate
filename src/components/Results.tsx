@@ -89,7 +89,7 @@ export function ResultCard({
               <CarFront size={18} /> {detourText(c, nearby)}
             </span>
             <span className="metric">
-              <Footprints size={18} /> {c.walkMinutes} min · {c.walkMeters} m
+              <Footprints size={18} /> {c.walkMinutes} min
             </span>
             <span className="metric">
               <Zap size={18} /> {c.station.maxPowerKW ? `${c.station.maxPowerKW} kW` : connectorText(c)}

@@ -23,6 +23,7 @@ export type RouteResult = {
   durationSec: number;
   distanceM: number;
   legDurationsSec: number[];
+  legDistancesM?: number[];
   /** Snapped locations of all route points (start, waypoints, destination). */
   waypoints: LatLon[];
 };
@@ -183,7 +184,7 @@ export function emptyReason(code: EmptyReason["code"], s: FilterSettings, nearby
   }
 }
 
-type StationWithDrive = ChargingStation & { detourMin: number; driveMin: number; routeLegIndex?: number };
+type StationWithDrive = ChargingStation & { detourMin: number; driveMin: number; driveM?: number; routeLegIndex?: number };
 
 /**
  * Core algorithm (spec section 4). Yields events so the UI can show the route
@@ -280,10 +281,17 @@ export async function* plan(req: PlanRequest, svc: Services, now = new Date()): 
       if (toS == null || fromS == null) return;
       const legDur = route.legDurationsSec[leg] ?? 0;
       const before = route.legDurationsSec.slice(0, leg).reduce((a, b) => a + b, 0);
+      const toM = t.distances?.[leg]?.[si];
+      const beforeM = route.legDistancesM
+        ? route.legDistancesM.slice(0, leg).reduce((a, b) => a + b, 0)
+        : route.durationSec > 0
+          ? (route.distanceM * before) / route.durationSec
+          : 0;
       withDrive.push({
         ...st,
         detourMin: Math.max(0, Math.round((toS + fromS - legDur) / 60)),
         driveMin: Math.round((before + toS) / 60),
+        driveM: toM == null ? undefined : beforeM + toM,
         routeLegIndex: leg,
       });
     });
@@ -294,7 +302,7 @@ export async function* plan(req: PlanRequest, svc: Services, now = new Date()): 
       const d = t.durations[0]?.[j];
       if (d == null) return;
       const m = Math.round(d / 60);
-      withDrive.push({ ...st, detourMin: m, driveMin: m });
+      withDrive.push({ ...st, detourMin: m, driveMin: m, driveM: t.distances?.[0]?.[j] ?? undefined });
     });
     withDrive = withDrive.filter((x) => x.detourMin <= Math.max(5, s.maxDetourMinutes));
   }
@@ -367,13 +375,14 @@ export async function* plan(req: PlanRequest, svc: Services, now = new Date()): 
       counts.closed++;
       return undefined;
     }
-    const { detourMin, driveMin, routeLegIndex, ...station } = st;
+    const { detourMin, driveMin, driveM, routeLegIndex, ...station } = st;
     const c: Candidate = {
       id: `${r.id}@${st.id}`,
       station,
       restaurant: r,
       detourMinutes: detourMin,
       driveToStationMinutes: driveMin,
+      driveToStationMeters: driveM === undefined ? undefined : Math.round(driveM),
       routeLegIndex,
       walkMeters: Math.round(walkM / 10) * 10,
       walkMinutes,

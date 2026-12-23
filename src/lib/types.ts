@@ -85,6 +85,8 @@ export type Candidate = {
   restaurant: Restaurant;
   detourMinutes: number;
   driveToStationMinutes: number;
+  /** Driving distance from the start to the charger. */
+  driveToStationMeters?: number;
   routeLegIndex?: number;
   walkMeters: number;
   walkMinutes: number;

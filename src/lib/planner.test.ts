@@ -68,7 +68,7 @@ describe("plan", () => {
     const c = candidates[0];
     expect(c.restaurant.name).toBe("R10");
     expect(c.detourMinutes).toBe(0);
-    expect(c.driveToStationMeters).toBe(Math.round(haversine(A, S1)));
+    expect(c.driveToStationMeters).toBe(Math.round(haversine(A, { lat: 51.0, lon: 12.25 })));
     expect(c.walkMeters).toBeGreaterThan(100);
     expect(c.walkMeters).toBeLessThanOrEqual(300);
     expect(c.walkMinutes).toBe(2);

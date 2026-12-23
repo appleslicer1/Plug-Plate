@@ -12,10 +12,9 @@ import {
   Phone,
   Star,
   Utensils,
-  Volume2,
   Zap,
 } from "lucide-react";
-import { speak } from "@/lib/client";
+import { useLayoutEffect, useRef } from "react";
 import { fmtRating } from "@/lib/google-place-client";
 import { googleMapsDriveUrl, googleMapsRestaurantUrl, googleMapsWalkUrl } from "@/lib/maps";
 import { CONNECTORS, cuisineInfo, DIETS } from "@/lib/settings";
@@ -135,16 +134,18 @@ export function DetailView({
   onToggleFavorite: () => void;
 }) {
   const info = cuisineInfo(c.restaurant.cuisines[0]);
+  const ref = useRef<HTMLDivElement>(null);
+  // The sheet keeps the list's scroll position, so a detail would otherwise open scrolled down.
+  useLayoutEffect(() => {
+    ref.current?.closest(".sheet-body")?.scrollTo(0, 0);
+  }, [c.id]);
   return (
-    <div className="detail">
+    <div className="detail" ref={ref}>
       <div className="detail-head">
         <button type="button" className="text-btn" onClick={onBack}>
           <ArrowLeft size={22} /> Liste
         </button>
         <div className="detail-actions">
-          <button type="button" className="icon-btn" aria-label="Vorlesen" onClick={() => speak(spokenCandidate(c, nearby))}>
-            <Volume2 size={24} />
-          </button>
           <button
             type="button"
             className={`icon-btn${favorite ? " fav" : ""}`}

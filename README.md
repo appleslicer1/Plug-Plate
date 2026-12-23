@@ -8,7 +8,7 @@ Web-App (PWA) fürs iPhone: Findet Restaurants, die man während eines Schnellla
 - **Wann?** Jetzt los · Später los · „Ich möchte essen um …“ (berechnet die späteste Abfahrt)
 - Filter: Umweg gesamt, Fußweg, Ladeleistung, Stecker, Küche, Ernährung, Öffnungszeiten – bleiben gespeichert
 - Treffer zeigen die gesamte zusätzliche Fahrzeit (zur Ladesäule und zurück auf die Route; bei „Essen in der Nähe“ nur die Hinfahrt), Fußweg (min + m), Ladeleistung und Öffnungsstatus zur Essenszeit (inkl. Feiertage)
-- Sortierung, 🔊 **Vorlesen** des besten Tipps, 🎲 **Überrasch mich**, ❤️ Favoriten
+- Sortierung, ❤️ Favoriten
 - Schnellbuttons für die Website (falls hinterlegt) und die Google-Maps-Suche nach dem Restaurant in der Trefferliste und Detailansicht
 - Mit Google Places (optional): Restaurants kommen aus Google Maps inkl. Bewertung, aktueller Öffnungszeiten und Filter „Bewertung ab …“; dauerhaft oder vorübergehend geschlossene Orte werden ausgeblendet. Ohne Google oder bei Google-Fehlern (z. B. Kontingent aufgebraucht) wird automatisch OpenStreetMap genutzt und ein Hinweis angezeigt.
 - „Deutsch“ zeigt nur urige deutsche Lokale: Restaurants mit deutscher/regionaler Küche oder klassischem Gasthausnamen (Gasthof, Wirtshaus, Zum …), keine Imbisse oder Ketten

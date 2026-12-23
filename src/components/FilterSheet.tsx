@@ -82,7 +82,7 @@ export default function FilterSheet({ value: s, onChange, onClose }: Props) {
       </header>
       <div className="modal-body">
         <p className="summary-big" aria-live="polite">
-          {s.maxDetourMinutes} min Umweg gesamt · {s.maxWalkMeters} m zu Fuß
+          {s.maxDetourMinutes} min Umweg gesamt · {s.maxWalkMeters} m zu Fuß
         </p>
 
         <div className="group pad">

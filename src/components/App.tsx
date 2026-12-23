@@ -2,18 +2,17 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Dices, LocateFixed, MapPin, RotateCw, Search, SlidersHorizontal, Volume2, WifiOff, X } from "lucide-react";
+import { LocateFixed, MapPin, RotateCw, Search, SlidersHorizontal, WifiOff, X } from "lucide-react";
 import BottomSheet, { type Detent } from "./BottomSheet";
 import FilterSheet from "./FilterSheet";
 import { DetailView, ResultCard } from "./Results";
 import SearchPanel, { MY_LOCATION, type SearchValue, type When } from "./SearchPanel";
-import { deviceId, fmtDuration, fmtKm, getPosition, haptic, speak, useOnline, useStored } from "@/lib/client";
+import { deviceId, fmtDuration, fmtKm, getPosition, haptic, useOnline, useStored } from "@/lib/client";
 import { UserFacingError } from "@/lib/errors";
 import { googleMapsKey } from "@/lib/google-maps";
 import { googlePlacesEnabled } from "@/lib/google-place-client";
 import { effort, sortCandidates } from "@/lib/rank";
 import { CONNECTORS, cuisineInfo, DEFAULT_SETTINGS, MAX_WALK_METERS, QUICK_CUISINES, sanitizeSettings, SORTS } from "@/lib/settings";
-import { spokenCandidate } from "@/lib/text";
 import type { Candidate, ChargingStation, Cuisine, EmptyReason, FilterSettings, LatLon, PlanEvent, Place, RouteInfo, SortKey } from "@/lib/types";
 
 const MapView = dynamic(() => import("./MapView"), { ssr: false, loading: () => <div className="map" /> });
@@ -76,7 +75,6 @@ export default function App() {
   const [sheetH, setSheetH] = useState(400);
   const [showSearch, setShowSearch] = useState(false);
   const [showFilter, setShowFilter] = useState(false);
-  const [rolling, setRolling] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
   // Locate the user once (silently; errors only matter when needed).
@@ -292,26 +290,9 @@ export default function App() {
     setDetent("large");
   };
 
-  const readTop = () => {
-    const top = candidates[0];
-    if (!top) return;
-    speak(`Bester Tipp: ${spokenCandidate(top, !!search?.nearby)}.`);
-  };
-
-  const surprise = () => {
-    if (!candidates.length) return;
-    setRolling(true);
-    haptic(30);
-    setTimeout(() => {
-      setRolling(false);
-      const pick = candidates[Math.floor(Math.random() * candidates.length)];
-      select(pick.id);
-    }, 650);
-  };
-
   const applySuggestion = (patch: Partial<FilterSettings>) => setSettings((s) => ({ ...s, ...patch }));
 
-  const filterSummary = `${settings.minChargerPowerKW} kW ${settings.connectors.map((c) => CONNECTORS.find((x) => x.id === c)?.label).join("/")} · ${settings.maxDetourMinutes} min Umweg gesamt · ${settings.maxWalkMeters} m zu Fuß`;
+  const filterSummary = `${settings.minChargerPowerKW} kW ${settings.connectors.map((c) => CONNECTORS.find((x) => x.id === c)?.label).join("/")} · ${settings.maxDetourMinutes} min Umweg gesamt · ${settings.maxWalkMeters} m zu Fuß`;
 
   // ---------- Sheet content ----------
   let header: React.ReactNode;
@@ -375,12 +356,6 @@ export default function App() {
                 </button>
               ))}
             </div>
-            <button type="button" className="icon-btn tinted" aria-label="Besten Tipp vorlesen" onClick={readTop}>
-              <Volume2 size={24} />
-            </button>
-            <button type="button" className={`icon-btn tinted${rolling ? " rolling" : ""}`} aria-label="Überrasch mich" onClick={surprise}>
-              <Dices size={24} />
-            </button>
           </div>
         )}
       </div>

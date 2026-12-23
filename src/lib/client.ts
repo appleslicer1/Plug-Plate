@@ -66,18 +66,6 @@ export function haptic(ms = 10) {
   } catch {}
 }
 
-export function speak(text: string) {
-  if (!("speechSynthesis" in window)) return false;
-  window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = "de-DE";
-  u.rate = 1;
-  const voice = window.speechSynthesis.getVoices().find((v) => v.lang.startsWith("de"));
-  if (voice) u.voice = voice;
-  window.speechSynthesis.speak(u);
-  return true;
-}
-
 export function fmtDuration(sec: number) {
   const m = Math.round(sec / 60);
   if (m < 60) return `${m} min`;

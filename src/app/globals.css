@@ -298,6 +298,7 @@ a {
 }
 .home-head p {
   margin-bottom: 8px;
+  text-wrap: balance;
 }
 .home {
   display: flex;

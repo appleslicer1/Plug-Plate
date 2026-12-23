@@ -114,6 +114,29 @@ export function ResultCard({
   );
 }
 
+/** Which diets the restaurant offers and why we think so (OSM tag, Google type or review excerpt). */
+function DietInfo({ restaurant: r }: { restaurant: Candidate["restaurant"] }) {
+  if (!r.diets.length) return null;
+  return (
+    <div className="group pad diet-info">
+      <div className="field-label">Ernährung</div>
+      <ul>
+        {r.diets.map((d) => {
+          const x = DIETS.find((y) => y.id === d)!;
+          return (
+            <li key={d}>
+              <strong>
+                {x.emoji} {x.label}
+              </strong>
+              <span className="muted">{r.google?.dietEvidence?.[d] ?? (r.google ? "Laut Google" : "Laut OpenStreetMap")}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 export function DetailView({
   c,
   nearby,
@@ -173,6 +196,7 @@ export function DetailView({
       <OpenBadge c={c} />
       <RestaurantLinks restaurant={c.restaurant} />
       <GoogleRestaurantRating key={c.restaurant.id} restaurant={c.restaurant} />
+      <DietInfo restaurant={c.restaurant} />
 
       <div className="tiles">
         <div className="tile">

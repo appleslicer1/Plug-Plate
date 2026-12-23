@@ -275,4 +275,9 @@ describe("sortCandidates", () => {
     expect(sortCandidates(list, "detour").map((x) => x.id)).toEqual(["b", "c", "a", "d"]);
     expect(sortCandidates(list, "walk").map((x) => x.id)).toEqual(["a", "c", "b", "d"]);
   });
+
+  it("puts places with the chosen diet first", () => {
+    const vegan = { ...c("v", 9, 600, 8), restaurant: { name: "v", diets: ["vegan"] } } as unknown as Candidate;
+    expect(sortCandidates([...list, vegan], "effort", ["vegan"]).map((x) => x.id)).toEqual(["v", "c", "a", "b", "d"]);
+  });
 });

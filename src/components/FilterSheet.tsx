@@ -184,7 +184,7 @@ export default function FilterSheet({ value: s, onChange, onClose }: Props) {
             );
           })}
         </div>
-        <p className="footnote">Nicht jedes Restaurant macht Angaben. Orte ohne Angabe bleiben sichtbar, passende stehen weiter oben.</p>
+        <p className="footnote">Geprüft werden Google-Kategorie, Beschreibung und Bewertungen (z. B. „vegan“). Passende Orte stehen ganz oben, Orte ohne Hinweis bleiben sichtbar.</p>
 
         <h3 className="section-title">Öffnungszeiten</h3>
         <div className="group pad">

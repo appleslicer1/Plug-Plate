@@ -3,7 +3,7 @@ import { googlePlacesEnabled, GooglePlaceLookupError } from "../google-place-cli
 import type { OsmElement } from "../osm";
 import type { RouteResult, Services, TableResult } from "../planner";
 import { encodePolyline, type Coord } from "../geo";
-import type { Cuisine, LatLon, Restaurant } from "../types";
+import type { Cuisine, Diet, LatLon, Restaurant } from "../types";
 
 const OVERPASS_DIRECT = "https://overpass-api.de/api/interpreter";
 const memory = new Map<string, OsmElement[]>();
@@ -92,8 +92,10 @@ export const browserServices: Services = {
   overpass,
   ...(googlePlacesEnabled
     ? {
-        googleRestaurants: (centers: LatLon[], radius: number, cuisines: Cuisine[]) => googleSearch({ centers, radius, cuisines }),
-        googleRestaurantsAlongRoute: (route: Coord[], cuisines: Cuisine[]) => googleSearch({ polyline: encodePolyline(route), cuisines }),
+        googleRestaurants: (centers: LatLon[], radius: number, cuisines: Cuisine[], diets: Diet[] = []) =>
+          googleSearch({ centers, radius, cuisines, diets }),
+        googleRestaurantsAlongRoute: (route: Coord[], cuisines: Cuisine[], diets: Diet[] = []) =>
+          googleSearch({ polyline: encodePolyline(route), cuisines, diets }),
       }
     : {}),
 };

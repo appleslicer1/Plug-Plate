@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { classifyGoogleError, googleHoursToOsm, GooglePlaceError, lookupGooglePlace, placeToRestaurant } from "./google-places";
+import { classifyGoogleError, googleHoursToOsm, GooglePlaceError, lookupGooglePlace, placeToRestaurant, routeQuery } from "./google-places";
 
 const restaurant = { name: "Zur Post", lat: 48.1, lon: 11.5 };
 const respond = (status: number, body: unknown) => vi.stubGlobal("fetch", vi.fn(async () => Response.json(body, { status })));
@@ -93,5 +93,29 @@ describe("placeToRestaurant", () => {
   it("drops places Google marks as closed", () => {
     expect(placeToRestaurant(place({ businessStatus: "CLOSED_PERMANENTLY" }))).toBeUndefined();
     expect(placeToRestaurant(place({ businessStatus: "CLOSED_TEMPORARILY" }))).toBeUndefined();
+  });
+
+  it("finds diets in reviews and descriptions, ignoring negations", () => {
+    const r = placeToRestaurant(place({
+      reviews: [
+        { text: { text: "Leider keine veganen Gerichte, aber super Schnitzel." } },
+        { text: { text: "Toller Biergarten. Es gibt sogar eine vegane Maultasche und glutenfreies Brot!" } },
+      ],
+    }))!;
+    expect(r.diets).toEqual(["vegan", "vegetarian", "gluten_free"]);
+    expect(r.google?.dietEvidence?.vegan).toMatch(/^Bewertung: „.*vegane Maultasche/);
+    expect(placeToRestaurant(place({ reviews: [{ text: { text: "Nichts Veganes auf der Karte." } }] }))!.diets).toEqual([]);
+  });
+
+  it("uses Google types and the vegetarian flag", () => {
+    expect(placeToRestaurant(place({ types: ["vegan_restaurant", "restaurant"] }))!.diets).toEqual(["vegan", "vegetarian"]);
+    expect(placeToRestaurant(place({ servesVegetarianFood: true }))!.diets).toEqual(["vegetarian"]);
+  });
+});
+
+describe("routeQuery", () => {
+  it("adds the chosen diet to the text search", () => {
+    expect(routeQuery("italian", ["vegan"])).toBe("italienisches Restaurant vegan");
+    expect(routeQuery("italian")).toBe("italienisches Restaurant");
   });
 });

@@ -10,8 +10,8 @@ export function sortCandidates(list: Candidate[], key: SortKey, diets: string[] 
   return [...list].sort(
     (a, b) =>
       openRank(a) - openRank(b) ||
-      primary(a) - primary(b) ||
       dietHits(b) - dietHits(a) ||
+      primary(a) - primary(b) ||
       effort(a) - effort(b) ||
       a.restaurant.name.localeCompare(b.restaurant.name),
   );

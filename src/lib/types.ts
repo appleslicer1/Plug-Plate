@@ -69,6 +69,8 @@ export type GooglePlaceInfo = {
   openNow?: boolean;
   weekdayHours?: string[];
   mapsUri?: string;
+  /** Why a diet was detected, e.g. a review excerpt. */
+  dietEvidence?: Partial<Record<Diet, string>>;
 };
 
 export type OpenState =

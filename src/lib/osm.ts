@@ -138,7 +138,9 @@ export function parseRestaurant(el: OsmElement): Restaurant | undefined {
   const dietsNo: Diet[] = [];
   for (const d of DIET_KEYS) {
     const v = t[`diet:${d}`];
-    if (v === "yes" || v === "only") diets.push(d);
+    // "cuisine=vegan" or a name like "Vegan Kitchen" count as well.
+    const named = (d === "vegan" || d === "vegetarian") && (raw.includes(d) || new RegExp(`\\b${d}`, "i").test(t.name ?? ""));
+    if (v === "yes" || v === "only" || (named && v !== "no")) diets.push(d);
     else if (v === "no") dietsNo.push(d);
   }
   // Vegan food is always vegetarian too.

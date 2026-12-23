@@ -9,6 +9,7 @@ import type {
   Candidate,
   ChargingStation,
   Cuisine,
+  Diet,
   EmptyReason,
   FilterSettings,
   LatLon,
@@ -34,9 +35,9 @@ export interface Services {
   table(points: LatLon[], profile: "car" | "foot", sources: number[], destinations: number[]): Promise<TableResult>;
   overpass(query: string): Promise<OsmElement[]>;
   /** Restaurants from Google Places; when missing or failing, OpenStreetMap is used. */
-  googleRestaurants?(centers: LatLon[], radiusM: number, cuisines: Cuisine[]): Promise<Restaurant[]>;
+  googleRestaurants?(centers: LatLon[], radiusM: number, cuisines: Cuisine[], diets?: Diet[]): Promise<Restaurant[]>;
   /** Restaurants of the chosen cuisines anywhere along the route (Google "search along route"). */
-  googleRestaurantsAlongRoute?(route: Coord[], cuisines: Cuisine[]): Promise<Restaurant[]>;
+  googleRestaurantsAlongRoute?(route: Coord[], cuisines: Cuisine[], diets?: Diet[]): Promise<Restaurant[]>;
 }
 
 export const MAX_STATIONS = 60;
@@ -223,7 +224,7 @@ export async function* plan(req: PlanRequest, svc: Services, now = new Date()): 
     const cuisines = s.cuisines.slice(0, ROUTE_MAX_CUISINES);
     // Google favours the big cities at both ends, so long routes are searched in sections.
     const sections = routeSections(route.coords, route.distanceM, Math.floor(ROUTE_MAX_CALLS[mode] / cuisines.length), ROUTE_SECTION_M[mode]);
-    alongSearch = Promise.all(sections.map((part) => search(part, cuisines))).then(
+    alongSearch = Promise.all(sections.map((part) => search(part, cuisines, s.diets))).then(
       (parts) => parts.flat().filter((r) => restaurantMatches(r, s)),
       (e) => {
         googleFailed = googleMessage(e);
@@ -317,7 +318,7 @@ export async function* plan(req: PlanRequest, svc: Services, now = new Date()): 
         centers.slice(i * NEARBY_PER_CALL, (i + 1) * NEARBY_PER_CALL),
       );
       restaurants = (
-        await Promise.all(chunks.map((c) => nearbySearch(c, s.maxWalkMeters + GOOGLE_CLUSTER_M, s.cuisines)))
+        await Promise.all(chunks.map((c) => nearbySearch(c, s.maxWalkMeters + GOOGLE_CLUSTER_M, s.cuisines, s.diets)))
       ).flat();
     } catch (e) {
       googleFailed = googleMessage(e);

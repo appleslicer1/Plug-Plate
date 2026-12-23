@@ -1,6 +1,6 @@
 import { haversine } from "./geo";
 import { looksForeign, looksTraditionalGerman } from "./osm";
-import type { Cuisine, GooglePlaceInfo, LatLon, Restaurant } from "./types";
+import type { Cuisine, Diet, GooglePlaceInfo, LatLon, Restaurant } from "./types";
 
 export type { GooglePlaceInfo } from "./types";
 
@@ -90,6 +90,10 @@ type GooglePlace = {
   googleMapsUri?: string;
   websiteUri?: string;
   nationalPhoneNumber?: string;
+  servesVegetarianFood?: boolean;
+  editorialSummary?: { text?: string };
+  generativeSummary?: { overview?: { text?: string } };
+  reviews?: { text?: { text?: string }; originalText?: { text?: string } }[];
 };
 
 function toInfo(place: GooglePlace, fallbackName: string): GooglePlaceInfo {
@@ -214,6 +218,67 @@ export function googleHoursToOsm(hours?: Hours): string | undefined {
   return days.map((x) => `${OSM_DAYS[x.d]} ${x.text}`).join("; ");
 }
 
+/** Extra fields (Enterprise + Atmosphere SKU) only requested when a diet is chosen. */
+const DIET_FIELDS = [
+  "places.servesVegetarianFood",
+  "places.editorialSummary",
+  "places.generativeSummary",
+  "places.reviews",
+].join(",");
+
+const DIET_TYPES: Partial<Record<Diet, string[]>> = {
+  vegan: ["vegan_restaurant"],
+  vegetarian: ["vegan_restaurant", "vegetarian_restaurant"],
+};
+const DIET_WORDS: Record<Diet, RegExp> = {
+  vegan: /\bvegan\w*|plant[- ]based|pflanzenbasiert\w*|rein pflanzlich\w*/i,
+  vegetarian: /vegetari\w*|\bveggie\w*|fleischlos\w*/i,
+  gluten_free: /glutenfrei\w*|gluten[- ]free|ohne gluten|z(?:ö|oe)liaki\w*|celiac/i,
+  lactose_free: /laktosefrei\w*|lactose[- ]free|ohne laktose|dairy[- ]free/i,
+  halal: /\bhalal\b/i,
+  kosher: /\bkoscher\b|\bkosher\b/i,
+};
+// "keine veganen Gerichte", "nichts Veganes", "no vegan options" ...
+const NEGATION = /\b(?:kein\w*|nichts|nicht|ohne|no|not|leider)\b[^.!?]{0,25}$/i;
+
+function excerpt(text: string, index: number, length: number) {
+  const from = Math.max(0, text.lastIndexOf(" ", Math.max(0, index - 50)) + 1);
+  const toSpace = text.indexOf(" ", Math.min(text.length, index + length + 50));
+  const to = toSpace === -1 ? text.length : toSpace;
+  return `${from > 0 ? "…" : ""}${text.slice(from, to).replace(/\s+/g, " ").trim()}${to < text.length ? "…" : ""}`;
+}
+
+/** Diets backed by Google types, the description or review texts, with a short excerpt as evidence. */
+export function detectDiets(place: GooglePlace): { diets: Diet[]; evidence: Partial<Record<Diet, string>> } {
+  const evidence: Partial<Record<Diet, string>> = {};
+  const types = [place.primaryType ?? "", ...(place.types ?? [])];
+  for (const [d, list] of Object.entries(DIET_TYPES) as [Diet, string[]][]) {
+    if (list.some((t) => types.includes(t))) evidence[d] = d === "vegan" ? "Bei Google als veganes Restaurant eingetragen" : "Bei Google als vegetarisches Restaurant eingetragen";
+  }
+  const texts: [string, string][] = [
+    ["Name", place.displayName?.text ?? ""],
+    ["Beschreibung", place.editorialSummary?.text ?? ""],
+    ["Zusammenfassung", place.generativeSummary?.overview?.text ?? ""],
+    ...(place.reviews ?? []).flatMap((r): [string, string][] => [
+      ["Bewertung", r.originalText?.text ?? ""],
+      ["Bewertung", r.text?.text ?? ""],
+    ]),
+  ];
+  for (const d of Object.keys(DIET_WORDS) as Diet[]) {
+    if (evidence[d]) continue;
+    for (const [source, text] of texts) {
+      const m = DIET_WORDS[d].exec(text);
+      if (!m || NEGATION.test(text.slice(Math.max(0, m.index - 40), m.index))) continue;
+      evidence[d] = source === "Name" ? `Im Namen: „${text}“` : `${source}: „${excerpt(text, m.index, m[0].length)}“`;
+      break;
+    }
+  }
+  if (!evidence.vegetarian && place.servesVegetarianFood) evidence.vegetarian = "Laut Google gibt es vegetarische Gerichte";
+  // Vegan food is always vegetarian too.
+  if (evidence.vegan && !evidence.vegetarian) evidence.vegetarian = evidence.vegan;
+  return { diets: Object.keys(DIET_WORDS).filter((d) => evidence[d as Diet]) as Diet[], evidence };
+}
+
 export function placeToRestaurant(place: GooglePlace): Restaurant | undefined {
   const name = place.displayName?.text?.trim();
   const lat = place.location?.latitude;
@@ -228,6 +293,7 @@ export function placeToRestaurant(place: GooglePlace): Restaurant | undefined {
   if (cuisines.has("german") && (place.primaryType === "fast_food_restaurant" || foreign)) cuisines.delete("german");
   if (cuisines.size === 0 && types.includes("restaurant") && looksTraditionalGerman(name)) cuisines.add("german");
   if (cuisines.size === 0) cuisines.add("other");
+  const { diets, evidence } = detectDiets(place);
   return {
     id: `google/${place.id}`,
     lat,
@@ -236,12 +302,12 @@ export function placeToRestaurant(place: GooglePlace): Restaurant | undefined {
     address: place.shortFormattedAddress,
     // The first cuisine is shown on the card, so a café that is also an inn shows up as the inn.
     cuisines: [...cuisines].sort((x, y) => Number(x === "cafe") - Number(y === "cafe")),
-    diets: [],
+    diets,
     dietsNo: [],
     openingHours: googleHoursToOsm(place.currentOpeningHours ?? place.regularOpeningHours),
     website: place.websiteUri,
     phone: place.nationalPhoneNumber,
-    google: toInfo(place, name),
+    google: { ...toInfo(place, name), ...(diets.length ? { dietEvidence: evidence } : {}) },
   };
 }
 
@@ -300,22 +366,45 @@ function collect(responses: unknown[]): Restaurant[] {
   return [...out.values()];
 }
 
+const DIET_QUERY: Partial<Record<Diet, string>> = { vegan: "vegan", vegetarian: "vegetarisch", gluten_free: "glutenfrei", halal: "halal" };
+
+/**
+ * With a diet chosen, asks Google for reviews and descriptions too. If Google rejects these fields,
+ * the search runs without them rather than failing.
+ */
+async function callWithDiets(endpoint: string, body: unknown, diets: Diet[], apiKey: string) {
+  if (!diets.length) return callGoogle(endpoint, NEARBY_FIELDS, body, apiKey);
+  try {
+    return await callGoogle(endpoint, `${NEARBY_FIELDS},${DIET_FIELDS}`, body, apiKey);
+  } catch (e) {
+    if (e instanceof GooglePlaceError && e.code === "unavailable") return callGoogle(endpoint, NEARBY_FIELDS, body, apiKey);
+    throw e;
+  }
+}
+
+/** Text query for a cuisine; a chosen diet steers Google to places mentioning it (e.g. "vegan"). */
+export function routeQuery(cuisine: Cuisine, diets: Diet[] = []) {
+  const words = diets.map((d) => DIET_QUERY[d]).filter(Boolean);
+  return words.length ? `${CUISINE_QUERY[cuisine]} ${words.join(" ")}` : CUISINE_QUERY[cuisine];
+}
+
 /** Restaurants of the chosen cuisines along a route (Text Search "search along route"). */
 export async function searchGoogleAlongRoute(
   encodedPolyline: string,
   cuisines: Cuisine[],
+  diets: Diet[] = [],
   apiKey = process.env.GOOGLE_PLACES_API_KEY,
 ): Promise<Restaurant[]> {
   if (!apiKey) throw new GooglePlaceError("not_configured");
   const responses = await Promise.all(
     cuisines.slice(0, MAX_ROUTE_CUISINES).map((c) =>
-      callGoogle(ENDPOINT, NEARBY_FIELDS, {
-        textQuery: CUISINE_QUERY[c],
+      callWithDiets(ENDPOINT, {
+        textQuery: routeQuery(c, diets),
         languageCode: "de",
         regionCode: "de",
         pageSize: 20,
         searchAlongRouteParameters: { polyline: { encodedPolyline } },
-      }, apiKey),
+      }, diets, apiKey),
     ),
   );
   return collect(responses);
@@ -326,20 +415,21 @@ export async function searchGoogleRestaurants(
   centers: LatLon[],
   radiusM: number,
   cuisines: Cuisine[] = [],
+  diets: Diet[] = [],
   apiKey = process.env.GOOGLE_PLACES_API_KEY,
 ): Promise<Restaurant[]> {
   if (!apiKey) throw new GooglePlaceError("not_configured");
   const types = nearbyTypes(cuisines);
   const responses = await Promise.all(
     centers.map((c) =>
-      callGoogle(NEARBY_ENDPOINT, NEARBY_FIELDS, {
+      callWithDiets(NEARBY_ENDPOINT, {
         ...types,
         maxResultCount: 20,
         rankPreference: "DISTANCE",
         languageCode: "de",
         regionCode: "de",
         locationRestriction: { circle: { center: { latitude: c.lat, longitude: c.lon }, radius: radiusM } },
-      }, apiKey),
+      }, diets, apiKey),
     ),
   );
   return collect(responses);

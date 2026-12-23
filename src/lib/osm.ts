@@ -70,6 +70,7 @@ const CUISINE_MAP: Record<string, Cuisine> = {
   pizza: "pizza",
   burger: "burger",
   american: "burger",
+  fast_food: "fast_food",
   chinese: "asian",
   japanese: "asian",
   sushi: "asian",
@@ -93,15 +94,23 @@ const CUISINE_MAP: Record<string, Cuisine> = {
 };
 
 const DIET_KEYS: Diet[] = ["vegan", "vegetarian", "gluten_free", "lactose_free", "halal", "kosher"];
+const FORMER_AMENITY_KEYS = ["disused:amenity", "abandoned:amenity", "was:amenity"];
 
 export function parseRestaurant(el: OsmElement): Restaurant | undefined {
   const t = el.tags ?? {};
   const c = coordOf(el);
   if (!c || !t.name || !["restaurant", "fast_food", "cafe"].includes(t.amenity)) return undefined;
+  if (
+    t.disused === "yes" ||
+    t.abandoned === "yes" ||
+    FORMER_AMENITY_KEYS.some((key) => t[key] === t.amenity) ||
+    /^(?:24\/7\s+)?(?:closed|off)$/i.test(t.opening_hours?.trim() ?? "")
+  ) return undefined;
   const raw = (t.cuisine ?? "").toLowerCase().split(";").map((s) => s.trim()).filter(Boolean);
   const cuisines = new Set<Cuisine>();
   for (const r of raw) if (CUISINE_MAP[r]) cuisines.add(CUISINE_MAP[r]);
   if (t.amenity === "cafe") cuisines.add("cafe");
+  if (t.amenity === "fast_food") cuisines.add("fast_food");
   if (cuisines.size === 0) cuisines.add("other");
   const diets: Diet[] = [];
   const dietsNo: Diet[] = [];

@@ -2,7 +2,7 @@
 
 import { RotateCcw } from "lucide-react";
 import { haptic } from "@/lib/client";
-import { CONNECTORS, CUISINES, DEFAULT_SETTINGS, DIETS, POWER_OPTIONS } from "@/lib/settings";
+import { CONNECTORS, CUISINES, DEFAULT_SETTINGS, DIETS, MAX_WALK_METERS, POWER_OPTIONS } from "@/lib/settings";
 import type { FilterSettings } from "@/lib/types";
 
 type Props = {
@@ -90,7 +90,7 @@ export default function FilterSheet({ value: s, onChange, onClose }: Props) {
             label="Fußweg höchstens"
             value={s.maxWalkMeters}
             min={100}
-            max={1000}
+            max={MAX_WALK_METERS}
             step={100}
             unit="m"
             hint={`≈ ${Math.ceil(s.maxWalkMeters / 80)} min gehen`}

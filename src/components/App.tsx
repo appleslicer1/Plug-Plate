@@ -2,22 +2,23 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Dices, LocateFixed, MapPin, RotateCw, Search, SlidersHorizontal, Utensils, Volume2, WifiOff, X, Zap } from "lucide-react";
+import { Dices, LocateFixed, MapPin, RotateCw, Search, SlidersHorizontal, Volume2, WifiOff, X } from "lucide-react";
 import BottomSheet, { type Detent } from "./BottomSheet";
 import FilterSheet from "./FilterSheet";
 import { DetailView, ResultCard } from "./Results";
 import SearchPanel, { MY_LOCATION, type SearchValue, type When } from "./SearchPanel";
 import { deviceId, fmtDuration, fmtKm, getPosition, haptic, speak, useOnline, useStored } from "@/lib/client";
 import { UserFacingError } from "@/lib/errors";
+import { googleMapsKey } from "@/lib/google-maps";
 import { effort, sortCandidates } from "@/lib/rank";
-import { CONNECTORS, DEFAULT_SETTINGS, sanitizeSettings, SORTS } from "@/lib/settings";
+import { CONNECTORS, cuisineInfo, DEFAULT_SETTINGS, MAX_WALK_METERS, sanitizeSettings, SORTS } from "@/lib/settings";
 import { spokenCandidate } from "@/lib/text";
-import type { Candidate, ChargingStation, EmptyReason, FilterSettings, LatLon, PlanEvent, Place, RouteInfo, SortKey } from "@/lib/types";
+import type { Candidate, ChargingStation, Cuisine, EmptyReason, FilterSettings, LatLon, PlanEvent, Place, RouteInfo, SortKey } from "@/lib/types";
 
 const MapView = dynamic(() => import("./MapView"), { ssr: false, loading: () => <div className="map" /> });
 const GoogleMapView = dynamic(() => import("./GoogleMapView"), { ssr: false, loading: () => <div className="map" /> });
-const googleMapsKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim();
 const googleMapsMapId = process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID?.trim();
+const QUICK_CUISINES = ["german", "asian", "fast_food", "cafe"] as const satisfies readonly Cuisine[];
 
 type Search = SearchValue & { nearby: boolean };
 type Snapshot = { key: string; at: number; route?: RouteInfo; stations: ChargingStation[]; candidates: Candidate[] };
@@ -98,6 +99,11 @@ export default function App() {
   const listForDetail = viewingFavorite ? favorites : candidates;
   const selected = listForDetail.find((c) => c.id === selectedId);
   const isFav = (c: Candidate) => favorites.some((f) => f.restaurant.id === c.restaurant.id);
+  const mapCandidates = useMemo(() => (viewingFavorite && selected ? [selected] : candidates), [viewingFavorite, selected, candidates]);
+  const mapStations = useMemo(
+    () => [...new Map(mapCandidates.map((c) => [c.station.id, c.station])).values()],
+    [mapCandidates],
+  );
 
   const run = useCallback(
     async (s: Search, cfg: FilterSettings) => {
@@ -219,7 +225,15 @@ export default function App() {
     return () => clearTimeout(t);
   }, [settings, settingsLoaded, search, run]);
 
-  const startSearch = (v: SearchValue) => {
+  const runWithSettings = (s: Search, cfg: FilterSettings) => {
+    if (cfg !== settings) {
+      settingsRef.current = cfg;
+      setSettings(cfg);
+    }
+    void run(s, cfg);
+  };
+
+  const startSearch = (v: SearchValue, cfg = settings) => {
     const s: Search = { ...v, nearby: !v.destination };
     setShowSearch(false);
     setSearch(s);
@@ -227,10 +241,13 @@ export default function App() {
     if (v.destination) {
       setRecents((r) => [v.destination!, ...r.filter((x) => x.label !== v.destination!.label)].slice(0, 5));
     }
-    run(s, settings);
+    runWithSettings(s, cfg);
   };
 
-  const nearbySearch = () => startSearch({ start: undefined, destination: undefined, waypoints: [], when: { mode: "now", time: "" } });
+  const nearbySearch = (cuisine?: Cuisine) => startSearch(
+    { start: undefined, destination: undefined, waypoints: [], when: { mode: "now", time: "" } },
+    cuisine ? { ...settings, cuisines: [cuisine] } : settings,
+  );
 
   const closeResults = () => {
     abortRef.current?.abort();
@@ -306,6 +323,7 @@ export default function App() {
       />
     );
   } else if (search) {
+    const nextWalkMeters = Math.min(MAX_WALK_METERS, settings.maxWalkMeters + 300);
     const title = search.nearby
       ? search.start && search.start.label !== MY_LOCATION
         ? `Rund um ${search.start.label}`
@@ -401,6 +419,22 @@ export default function App() {
             <ResultCard key={c.id} c={c} nearby={search.nearby} favorite={isFav(c)} onOpen={() => select(c.id)} />
           ))}
         </div>
+        {!loading && !error && stations.length > 0 && nextWalkMeters > settings.maxWalkMeters && (
+          <button
+            type="button"
+            className="secondary-btn more-restaurants"
+            onClick={() => {
+              haptic();
+              runWithSettings(search, { ...settings, maxWalkMeters: nextWalkMeters });
+            }}
+          >
+            <Search size={20} aria-hidden="true" />
+            <span>
+              Weitere Restaurants suchen
+              <small>Bis {nextWalkMeters.toLocaleString("de-DE")} m Fußweg</small>
+            </span>
+          </button>
+        )}
         {candidates.length > 0 && <p className="footnote center">Daten © OpenStreetMap-Mitwirkende</p>}
       </>
     );
@@ -416,13 +450,22 @@ export default function App() {
         <button type="button" className="search-field" onClick={() => setShowSearch(true)}>
           <Search size={24} /> Wohin fährst du?
         </button>
-        <button type="button" className="primary-btn hero" onClick={nearbySearch}>
-          <span className="hero-icons" aria-hidden="true">
-            <Zap size={26} />
-            <Utensils size={26} />
-          </span>
-          Essen in der Nähe
-        </button>
+        <section className="nearby-search" aria-labelledby="nearby-search-title">
+          <h2 id="nearby-search-title">Essen in der Nähe</h2>
+          <div className="nearby-options">
+            {QUICK_CUISINES.map((id) => {
+              const { label, emoji } = cuisineInfo(id);
+              return (
+                <button key={id} type="button" className="secondary-btn" onClick={() => nearbySearch(id)}>
+                  <span aria-hidden="true">{emoji}</span> {label}
+                </button>
+              );
+            })}
+          </div>
+          <button type="button" className="text-btn" onClick={() => nearbySearch()}>
+            <Search size={18} aria-hidden="true" /> Mit aktuellen Filtern suchen
+          </button>
+        </section>
         <button type="button" className="filter-summary" onClick={() => setShowFilter(true)}>
           <SlidersHorizontal size={20} /> {filterSummary}
         </button>
@@ -442,8 +485,8 @@ export default function App() {
 
   const mapProps = {
     route: route?.coords,
-    stations,
-    candidates: viewingFavorite && selected ? [selected] : candidates,
+    stations: mapStations,
+    candidates: mapCandidates,
     selectedId,
     user,
     dark,
@@ -455,7 +498,7 @@ export default function App() {
   return (
     <main className="app">
       {googleMapsKey && googleMapsMapId ? (
-        <GoogleMapView {...mapProps} apiKey={googleMapsKey} mapId={googleMapsMapId} fallback={osmMap} />
+        <GoogleMapView {...mapProps} mapId={googleMapsMapId} fallback={osmMap} />
       ) : osmMap}
 
       <div className="top-bar">

@@ -1,5 +1,7 @@
 import type { ConnectorType, Cuisine, Diet, FilterSettings, SortKey } from "./types";
 
+export const MAX_WALK_METERS = 1000;
+
 export const DEFAULT_SETTINGS: FilterSettings = {
   maxDetourMinutes: 10,
   maxWalkMeters: 300,
@@ -24,6 +26,7 @@ export const CUISINES: { id: Cuisine; label: string; emoji: string }[] = [
   { id: "italian", label: "Italienisch", emoji: "🍝" },
   { id: "pizza", label: "Pizza", emoji: "🍕" },
   { id: "burger", label: "Burger", emoji: "🍔" },
+  { id: "fast_food", label: "Fastfood", emoji: "🍟" },
   { id: "asian", label: "Asiatisch", emoji: "🍜" },
   { id: "turkish", label: "Türkisch", emoji: "🥙" },
   { id: "greek", label: "Griechisch", emoji: "🫒" },
@@ -68,7 +71,7 @@ export function sanitizeSettings(raw: unknown): FilterSettings {
   const connectors = pickList(s.connectors, CONNECTORS.map((c) => c.id));
   return {
     maxDetourMinutes: clamp(s.maxDetourMinutes, 0, 60, 5, d.maxDetourMinutes),
-    maxWalkMeters: clamp(s.maxWalkMeters, 100, 1000, 100, d.maxWalkMeters),
+    maxWalkMeters: clamp(s.maxWalkMeters, 100, MAX_WALK_METERS, 100, d.maxWalkMeters),
     minChargerPowerKW: POWER_OPTIONS.includes(s.minChargerPowerKW as 22)
       ? (s.minChargerPowerKW as number)
       : d.minChargerPowerKW,

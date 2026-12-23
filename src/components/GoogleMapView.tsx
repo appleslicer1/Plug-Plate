@@ -1,12 +1,12 @@
 "use client";
 
-import { importLibrary, setOptions } from "@googlemaps/js-api-loader";
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { loadGoogleLibrary } from "@/lib/google-maps";
 import { cuisineInfo } from "@/lib/settings";
 import type { LatLon } from "@/lib/types";
 import type { MapViewProps } from "./MapView";
 
-type Props = MapViewProps & { apiKey: string; mapId: string };
+type Props = MapViewProps & { mapId: string };
 type Scene = {
   map: google.maps.Map;
   Polyline: typeof google.maps.Polyline;
@@ -15,17 +15,7 @@ type Scene = {
 };
 
 const point = (p: LatLon) => ({ lat: p.lat, lng: p.lon });
-let libraries: Promise<[google.maps.MapsLibrary, google.maps.CoreLibrary, google.maps.MarkerLibrary]> | undefined;
-
-function loadLibraries(apiKey: string) {
-  if (!libraries) {
-    setOptions({ key: apiKey, language: "de" });
-    libraries = Promise.all([importLibrary("maps"), importLibrary("core"), importLibrary("marker")]);
-  }
-  return libraries;
-}
-
-function GoogleMapCanvas({ apiKey, mapId, route, stations, candidates, selectedId, user, bottomInset, onSelect, onUnavailable }: Props & { onUnavailable: () => void }) {
+function GoogleMapCanvas({ mapId, route, stations, candidates, selectedId, user, bottomInset, onSelect, onUnavailable }: Props & { onUnavailable: () => void }) {
   const el = useRef<HTMLDivElement>(null);
   const [scene, setScene] = useState<Scene>();
   const select = useEffectEvent(onSelect);
@@ -47,7 +37,7 @@ function GoogleMapCanvas({ apiKey, mapId, route, stations, candidates, selectedI
     host.gm_authFailure = authFailure;
 
     let tilesListener: google.maps.MapsEventListener | undefined;
-    loadLibraries(apiKey).then(([{ Map, Polyline }, { LatLngBounds }, { AdvancedMarkerElement }]) => {
+    Promise.all([loadGoogleLibrary("maps"), loadGoogleLibrary("core"), loadGoogleLibrary("marker")]).then(([{ Map, Polyline }, { LatLngBounds }, { AdvancedMarkerElement }]) => {
       if (!active) return;
       const map = new Map(container, {
         mapId,
@@ -70,7 +60,7 @@ function GoogleMapCanvas({ apiKey, mapId, route, stations, candidates, selectedI
       if (host.gm_authFailure === authFailure) host.gm_authFailure = previousAuthFailure;
       container.replaceChildren();
     };
-  }, [apiKey, mapId, onUnavailable]);
+  }, [mapId, onUnavailable]);
 
   useEffect(() => {
     if (!scene || !route || route.length < 2) return;

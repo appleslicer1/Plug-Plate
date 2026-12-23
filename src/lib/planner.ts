@@ -98,14 +98,11 @@ export function emptyReason(code: EmptyReason["code"], s: FilterSettings, nearby
         suggestion: s.maxDetourMinutes < 60 ? { label: `${next} min erlauben`, patch: { maxDetourMinutes: next } } : undefined,
       };
     }
-    case "noRestaurants": {
-      const next = Math.min(1000, s.maxWalkMeters + 300);
+    case "noRestaurants":
       return {
         code,
         message: `Kein Restaurant in ${s.maxWalkMeters} m Fußweg rund um die Ladesäulen.`,
-        suggestion: s.maxWalkMeters < 1000 ? { label: `${next} m Fußweg erlauben`, patch: { maxWalkMeters: next } } : undefined,
       };
-    }
     case "filtered":
       return {
         code,

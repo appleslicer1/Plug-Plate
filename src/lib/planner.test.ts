@@ -87,7 +87,6 @@ describe("plan", () => {
     const { candidates, empty } = await run([S1], [resto(11, 51.004, 12.25)]); // ~450 m
     expect(candidates).toHaveLength(0);
     expect(empty?.code).toBe("noRestaurants");
-    expect(empty?.suggestion?.patch).toEqual({ maxWalkMeters: 600 });
   });
 
   it("hides closed restaurants or only marks them, depending on the setting", async () => {
@@ -102,6 +101,14 @@ describe("plan", () => {
   it("keeps restaurants with unknown opening hours", async () => {
     const { candidates } = await run([S1], [resto(13, 51.001, 12.25, { opening_hours: "" })]);
     expect(candidates[0].openState.kind).toBe("unknown");
+  });
+
+  it("only includes temporarily closed restaurants when the opening filter is off", async () => {
+    const closedDown = resto(14, 51.001, 12.25, { "disused:amenity": "restaurant" });
+    const closedToday = resto(15, 51.001, 12.25, { opening_hours: "Th off; Fr-We 11:00-23:00" });
+    const { candidates } = await run([S1], [closedDown, closedToday], { requireOpenAtVisit: false });
+    expect(candidates.map((c) => c.restaurant.name)).toEqual(["R15"]);
+    expect(candidates[0].openState.kind).toBe("closed");
   });
 
   it("explains when no charger matches the plug type", async () => {
@@ -126,6 +133,13 @@ describe("plan", () => {
     expect(candidates.map((c) => c.restaurant.name)).toEqual(["R22"]);
     const none = await run([S1], [list[0]], { cuisines: ["asian"] });
     expect(none.empty?.code).toBe("filtered");
+  });
+
+  it("finds tagged fast food even when its specific cuisine is not listed", async () => {
+    const burgerRestaurant = resto(23, 51.001, 12.25, { cuisine: "burger" });
+    const takeaway = resto(24, 51.001, 12.25, { amenity: "fast_food", cuisine: "fish_and_chips" });
+    const { candidates } = await run([S1], [burgerRestaurant, takeaway], { cuisines: ["fast_food"] });
+    expect(candidates.map((c) => c.restaurant.name)).toEqual(["R24"]);
   });
 
   it("computes latest departure for a meal time and rejects past ones", async () => {

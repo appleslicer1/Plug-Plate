@@ -12,6 +12,7 @@ export type Cuisine =
   | "indian"
   | "mexican"
   | "burger"
+  | "fast_food"
   | "pizza"
   | "cafe"
   | "other";

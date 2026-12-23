@@ -326,13 +326,24 @@ a {
   font-size: 19px;
   text-align: left;
 }
-.hero {
-  height: 72px !important;
-  font-size: 21px !important;
+.nearby-search h2 {
+  margin-bottom: 8px;
+  font-size: 19px;
+  font-weight: 700;
 }
-.hero-icons {
-  display: inline-flex;
-  gap: 2px;
+.nearby-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.nearby-options .secondary-btn {
+  gap: 6px;
+  padding-inline: 8px;
+  color: var(--label);
+}
+.nearby-search .text-btn {
+  width: 100%;
+  justify-content: center;
 }
 .filter-summary {
   display: flex;
@@ -518,10 +529,103 @@ a {
 .restaurant-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  gap: 8px;
 }
 .result-card .restaurant-links {
-  padding: 0 14px 4px;
+  padding: 8px 14px 14px;
+}
+.restaurant-link {
+  display: inline-flex;
+  flex: 1 1 124px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--fill);
+  color: var(--label);
+  font-size: 15px;
+  font-weight: 650;
+}
+.restaurant-link.maps {
+  background: var(--accent-soft);
+}
+.restaurant-link.maps svg:first-child {
+  color: var(--accent);
+}
+.restaurant-link svg {
+  flex-shrink: 0;
+}
+.restaurant-link:active {
+  transform: scale(0.98);
+}
+.restaurant-rating {
+  display: grid;
+  gap: 8px;
+}
+.restaurant-rating p {
+  margin: 0;
+}
+.google-rating {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 17px;
+}
+.google-rating svg {
+  color: #f5a623;
+}
+.google-status {
+  justify-self: start;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.google-status.open {
+  color: var(--green);
+  background: var(--green-bg);
+}
+.google-status.closed {
+  color: var(--red);
+  background: var(--red-bg);
+}
+.google-hours summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  color: var(--accent);
+  cursor: pointer;
+}
+.google-hours ul {
+  margin: 0;
+  padding-left: 22px;
+  color: var(--label2);
+  line-height: 1.6;
+}
+.google-attribution {
+  font-size: 13px;
+  color: var(--label2);
+}
+.google-attribution a {
+  color: inherit;
+}
+.google-place-error {
+  padding: 10px 12px;
+  border-radius: 12px;
+  color: var(--orange);
+  background: var(--orange-bg);
+}
+.more-restaurants {
+  margin-top: 12px;
+}
+.more-restaurants small {
+  display: block;
+  color: var(--label2);
+  font-size: 13px;
+  font-weight: 500;
 }
 .card-emoji {
   font-size: 34px;

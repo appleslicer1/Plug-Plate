@@ -43,6 +43,19 @@ describe("parseRestaurant", () => {
     expect(parseRestaurant({ type: "node", id: 3, lat: 1, lon: 1, tags: { amenity: "restaurant" } })).toBeUndefined();
   });
 
+  it.each<Record<string, string>>([
+    { disused: "yes" },
+    { "disused:amenity": "restaurant" },
+    { "abandoned:amenity": "restaurant" },
+    { "was:amenity": "restaurant" },
+    { opening_hours: "closed" },
+    { opening_hours: "24/7 off" },
+  ])("skips inactive restaurants tagged %j", (tags) => {
+    expect(parseRestaurant({
+      type: "node", id: 3, lat: 1, lon: 1, tags: { amenity: "restaurant", name: "Altes Lokal", ...tags },
+    })).toBeUndefined();
+  });
+
   it("includes the restaurant address when OpenStreetMap provides it", () => {
     const r = parseRestaurant({
       type: "node",

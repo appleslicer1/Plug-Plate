@@ -2,6 +2,7 @@
 
 import {
   ArrowLeft,
+  ArrowUpRight,
   CarFront,
   Footprints,
   Globe,
@@ -18,6 +19,7 @@ import { googleMapsDriveUrl, googleMapsRestaurantUrl, googleMapsWalkUrl } from "
 import { CONNECTORS, cuisineInfo, DIETS } from "@/lib/settings";
 import { detourText, openLabel, spokenCandidate } from "@/lib/text";
 import type { Candidate, Place, Restaurant } from "@/lib/types";
+import GoogleRestaurantRating from "./GoogleRestaurantRating";
 
 const connectorText = (c: Candidate) =>
   c.station.connectors.map((x) => CONNECTORS.find((k) => k.id === x)?.label ?? x).join(", ");
@@ -32,18 +34,18 @@ function RestaurantLinks({ restaurant }: { restaurant: Restaurant }) {
   return (
     <div className="restaurant-links">
       {website && /^https?:\/\//i.test(website) && (
-        <a className="text-btn" href={website} aria-label={`Website: ${name}`} target="_blank" rel="noopener noreferrer">
-          <Globe size={18} aria-hidden="true" /> Website
+        <a className="restaurant-link" href={website} aria-label={`Website: ${name}`} target="_blank" rel="noopener noreferrer">
+          <Globe size={18} aria-hidden="true" /> Website <ArrowUpRight size={14} aria-hidden="true" />
         </a>
       )}
       <a
-        className="text-btn"
+        className="restaurant-link maps"
         href={googleMapsRestaurantUrl(restaurant)}
         aria-label={`Google Maps: ${name}`}
         target="_blank"
         rel="noopener noreferrer"
       >
-        <MapPin size={18} aria-hidden="true" /> Google Maps
+        <MapPin size={18} aria-hidden="true" /> Google Maps <ArrowUpRight size={14} aria-hidden="true" />
       </a>
     </div>
   );
@@ -161,6 +163,7 @@ export function DetailView({
       </div>
       <OpenBadge c={c} />
       <RestaurantLinks restaurant={c.restaurant} />
+      <GoogleRestaurantRating key={c.restaurant.id} restaurant={c.restaurant} />
 
       <div className="tiles">
         <div className="tile">

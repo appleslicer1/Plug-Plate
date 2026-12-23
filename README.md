@@ -6,7 +6,7 @@ Web-App (PWA) fürs iPhone: Findet Restaurants, die man während eines Schnellla
 
 - **Route planen** (Start, Ziel, bis zu 2 Zwischenstopps) oder **„Essen in der Nähe“**, jeweils mit Schnellbuttons für Deutsch, Asiatisch, Fastfood und Café. Ein Schnellbutton startet die Suche und speichert die gewählte Küche als Filter.
 - **Wann?** Jetzt los · Später los · „Ich möchte essen um …“ (berechnet die späteste Abfahrt)
-- Filter: Umweg gesamt, Fußweg, Ladeleistung, Stecker, Küche, Ernährung, Öffnungszeiten – bleiben gespeichert
+- Filter: zusätzliche Fahrzeit, Fußweg, Ladeleistung, Stecker (CCS, Typ 2), Küche, Ernährung, Öffnungszeiten – bleiben gespeichert
 - Treffer zeigen die gesamte zusätzliche Fahrzeit (zur Ladesäule und zurück auf die Route; bei „Essen in der Nähe“ nur die Hinfahrt), Fußweg (min + m), Ladeleistung und Öffnungsstatus zur Essenszeit (inkl. Feiertage)
 - Sortierung, ❤️ Favoriten
 - Schnellbuttons für die Website (falls hinterlegt) und die Google-Maps-Suche nach dem Restaurant in der Trefferliste und Detailansicht
@@ -14,6 +14,7 @@ Web-App (PWA) fürs iPhone: Findet Restaurants, die man während eines Schnellla
 - „Deutsch“ zeigt nur urige deutsche Lokale: Restaurants mit deutscher/regionaler Küche oder klassischem Gasthausnamen (Gasthof, Wirtshaus, Zum …), keine Imbisse oder Ketten
 - In OpenStreetMap als nicht mehr in Betrieb oder durchgehend geschlossen markierte Restaurants werden nicht angezeigt, unabhängig vom Öffnungszeitenfilter
 - **Genauer suchen** wiederholt die Suche bei Google feiner: Routen mit Essensart in ca. 12-km-Abschnitten (max. 20 Abfragen), sonst doppelt so viele Orte (16). Ohne Google-Anbindung erweitert der Button stattdessen den Fußweg um 300 m (max. 1.000 m)
+- Beim Start zeigt die Karte (mit Standortfreigabe) im Hintergrund nach und nach passende Restaurants mit Ladesäule in der Nähe; das Ergebnis wird pro Gegend und Filter 30 Minuten in der Sitzung zwischengespeichert (mit Google bis zu 8 Abfragen je Vorschau)
 - Die Fußweg-Kachel im Detail öffnet den Fußweg von der Ladesäule zum Restaurant direkt in Google Maps
 - Autofahrt in Google Maps über die Ladesäule zum Ziel; Fußweg zum Restaurant separat
 - Leere Ergebnisse werden erklärt, mit Ein-Tipp-Vorschlag (z. B. „20 min erlauben“)

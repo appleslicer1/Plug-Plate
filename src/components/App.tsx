@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { CarFront, ChevronRight, Footprints, LocateFixed, MapPin, RotateCw, Search, SlidersHorizontal, WifiOff, X, Zap } from "lucide-react";
 import BottomSheet, { type Detent } from "./BottomSheet";
 import FilterSheet from "./FilterSheet";
@@ -20,6 +20,8 @@ const MapView = dynamic(() => import("./MapView"), { ssr: false, loading: () => 
 const GoogleMapView = dynamic(() => import("./GoogleMapView"), { ssr: false, loading: () => <div className="map" /> });
 const googleMapsMapId = process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID?.trim();
 type Search = SearchValue & { nearby: boolean; precise?: boolean };
+const PREVIEW_TTL_MS = 30 * 60 * 1000;
+
 type Snapshot = { key: string; at: number; route?: RouteInfo; stations: ChargingStation[]; candidates: Candidate[] };
 
 /** Google content (rating, hours) may only be cached for the session, never stored permanently. */
@@ -77,6 +79,7 @@ export default function App() {
   const [showSearch, setShowSearch] = useState(false);
   const [showFilter, setShowFilter] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  const [preview, setPreview] = useState<Candidate[]>([]);
 
   // Locate the user once (silently; errors only matter when needed).
   useEffect(() => {
@@ -98,11 +101,57 @@ export default function App() {
       .catch(() => {});
   }, [setFavorites]);
 
+  // Fill the map with nearby hits in the background once the location is known (only while no search is open).
+  const previewArea = user ? `${user.lat.toFixed(2)},${user.lon.toFixed(2)}` : undefined;
+  const searching = !!search;
+  const loadPreview = useEffectEvent(async (signal: AbortSignal) => {
+    if (!user) return;
+    const key = `pp.preview:${previewArea}:${JSON.stringify(settings)}`;
+    try {
+      // Session storage only: Google content must not be stored permanently. Saves quota on reloads.
+      const cached = JSON.parse(sessionStorage.getItem(key) ?? "null") as { at: number; candidates: Candidate[] } | null;
+      if (cached && Date.now() - cached.at < PREVIEW_TTL_MS) {
+        setPreview(cached.candidates);
+        return;
+      }
+    } catch {}
+    const merged = new Map<string, Candidate>();
+    try {
+      const [{ plan }, { browserServices }] = await Promise.all([import("@/lib/planner"), import("@/lib/services/browser")]);
+      for await (const e of plan({ start: { ...user, label: MY_LOCATION }, waypoints: [], settings }, browserServices)) {
+        if (signal.aborted) return;
+        if (e.type !== "candidates") continue;
+        for (const c of e.candidates) {
+          const prev = merged.get(c.restaurant.id);
+          if (!prev || effort(c) < effort(prev)) merged.set(c.restaurant.id, c);
+        }
+        setPreview([...merged.values()]);
+      }
+      if (signal.aborted) return;
+      sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), candidates: [...merged.values()] }));
+    } catch {
+      // The preview is a bonus; a real search reports its own errors.
+    }
+  });
+  useEffect(() => {
+    if (!previewArea || !settingsLoaded || searching || !online) return;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => void loadPreview(ctrl.signal), 800);
+    return () => {
+      ctrl.abort();
+      clearTimeout(timer);
+    };
+  }, [previewArea, settings, settingsLoaded, searching, online]);
+
   const candidates = useMemo(() => sortCandidates([...found.values()], sort, settings.diets), [found, sort, settings.diets]);
-  const listForDetail = viewingFavorite ? favorites : candidates;
+  const previewCandidates = useMemo(() => sortCandidates(preview, sort, settings.diets), [preview, sort, settings.diets]);
+  const listForDetail = viewingFavorite ? favorites : search ? candidates : previewCandidates;
   const selected = listForDetail.find((c) => c.id === selectedId);
   const isFav = (c: Candidate) => favorites.some((f) => f.restaurant.id === c.restaurant.id);
-  const mapCandidates = useMemo(() => (viewingFavorite && selected ? [selected] : candidates), [viewingFavorite, selected, candidates]);
+  const mapCandidates = useMemo(
+    () => (viewingFavorite && selected ? [selected] : search ? candidates : previewCandidates),
+    [viewingFavorite, selected, search, candidates, previewCandidates],
+  );
   const mapStations = useMemo(
     () => [...new Map(mapCandidates.map((c) => [c.station.id, c.station])).values()],
     [mapCandidates],
@@ -304,7 +353,7 @@ export default function App() {
     body = (
       <DetailView
         c={selected}
-        nearby={viewingFavorite ? !selected.detourMinutes : !!search?.nearby}
+        nearby={viewingFavorite ? !selected.detourMinutes : !search || !!search.nearby}
         start={!viewingFavorite && search?.start?.label !== MY_LOCATION ? search?.start : undefined}
         destination={viewingFavorite ? undefined : search?.destination}
         waypoints={viewingFavorite ? [] : (search?.waypoints ?? [])}
@@ -484,7 +533,7 @@ export default function App() {
         <button
           type="button"
           className="filter-summary"
-          aria-label={`Filter ändern: ${settings.minChargerPowerKW} kW ${connectorSummary}, höchstens ${settings.maxDetourMinutes} Minuten Umweg gesamt, ${settings.maxWalkMeters} Meter zu Fuß`}
+          aria-label={`Filter ändern: ${settings.minChargerPowerKW} kW ${connectorSummary}, höchstens ${settings.maxDetourMinutes} Minuten zusätzliche Fahrzeit, ${settings.maxWalkMeters} Meter zu Fuß`}
           onClick={() => setShowFilter(true)}
         >
           <span className="filter-summary-head">

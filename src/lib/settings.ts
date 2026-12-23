@@ -24,6 +24,9 @@ export const CONNECTORS: { id: ConnectorType; label: string }[] = [
   { id: "chademo", label: "CHAdeMO" },
 ];
 
+/** Connectors offered as filter; CHAdeMO is rare in Europe and only shown as station info. */
+export const FILTER_CONNECTORS = CONNECTORS.filter((c) => c.id !== "chademo");
+
 export const CUISINES: { id: Cuisine; label: string; emoji: string }[] = [
   { id: "german", label: "Deutsch", emoji: "🥨" },
   { id: "italian", label: "Italienisch", emoji: "🍝" },
@@ -73,7 +76,7 @@ function pickList<T extends string>(v: unknown, allowed: readonly T[]): T[] {
 export function sanitizeSettings(raw: unknown): FilterSettings {
   const s = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const d = DEFAULT_SETTINGS;
-  const connectors = pickList(s.connectors, CONNECTORS.map((c) => c.id));
+  const connectors = pickList(s.connectors, FILTER_CONNECTORS.map((c) => c.id));
   return {
     maxDetourMinutes: clamp(s.maxDetourMinutes, 0, 60, 5, d.maxDetourMinutes),
     maxWalkMeters: clamp(s.maxWalkMeters, 100, MAX_WALK_METERS, 100, d.maxWalkMeters),

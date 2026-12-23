@@ -3,7 +3,7 @@
 import { RotateCcw } from "lucide-react";
 import { haptic } from "@/lib/client";
 import { fmtRating, googlePlacesEnabled } from "@/lib/google-place-client";
-import { CONNECTORS, CUISINES, DEFAULT_SETTINGS, DIETS, MAX_WALK_METERS, POWER_OPTIONS, RATING_OPTIONS } from "@/lib/settings";
+import { CUISINES, DEFAULT_SETTINGS, DIETS, FILTER_CONNECTORS, MAX_WALK_METERS, POWER_OPTIONS, RATING_OPTIONS } from "@/lib/settings";
 import type { FilterSettings } from "@/lib/types";
 
 type Props = {
@@ -82,11 +82,11 @@ export default function FilterSheet({ value: s, onChange, onClose }: Props) {
       </header>
       <div className="modal-body">
         <p className="summary-big" aria-live="polite">
-          {s.maxDetourMinutes} min Umweg gesamt · {s.maxWalkMeters} m zu Fuß
+          +{s.maxDetourMinutes} min Fahrzeit · {s.maxWalkMeters} m zu Fuß
         </p>
 
         <div className="group pad">
-          <Slider label="Umweg gesamt höchstens" value={s.maxDetourMinutes} min={0} max={60} step={5} unit="min" onChange={(n) => set({ maxDetourMinutes: n })} />
+          <Slider label="Zusätzliche Fahrzeit höchstens" value={s.maxDetourMinutes} min={0} max={60} step={5} unit="min" onChange={(n) => set({ maxDetourMinutes: n })} />
           <Slider
             label="Fußweg höchstens"
             value={s.maxWalkMeters}
@@ -118,7 +118,7 @@ export default function FilterSheet({ value: s, onChange, onClose }: Props) {
           </div>
           <div className="field-label">Stecker</div>
           <div className="chips">
-            {CONNECTORS.map((c) => {
+            {FILTER_CONNECTORS.map((c) => {
               const on = s.connectors.includes(c.id);
               return (
                 <button

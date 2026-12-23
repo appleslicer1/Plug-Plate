@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import type { Candidate, LatLon, Place } from "./types";
+import type { LatLon } from "./types";
 
 /** localStorage-backed state that survives app restarts (spec 3.5). */
 export function useStored<T>(key: string, initial: T, sanitize: (v: unknown) => T = (v) => v as T) {
@@ -58,26 +58,6 @@ export function getPosition(): Promise<LatLon> {
       { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 },
     );
   });
-}
-
-const ll = (p: LatLon) => `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`;
-
-/** Apple Maps: drive via the charger (and user waypoints) to the destination. */
-export function appleMapsDriveUrl(c: Candidate, destination?: Place, waypoints: Place[] = []) {
-  const p = new URLSearchParams({ mode: "driving" });
-  if (destination) {
-    p.set("destination", ll(destination));
-    p.append("waypoint", ll(c.station));
-    waypoints.forEach((w) => p.append("waypoint", ll(w)));
-  } else {
-    p.set("destination", ll(c.station));
-  }
-  return `https://maps.apple.com/directions?${p}`;
-}
-
-export function appleMapsWalkUrl(c: Candidate) {
-  const p = new URLSearchParams({ source: ll(c.station), destination: ll(c.restaurant), mode: "walking" });
-  return `https://maps.apple.com/directions?${p}`;
 }
 
 export function haptic(ms = 10) {

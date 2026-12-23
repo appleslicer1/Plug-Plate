@@ -112,10 +112,13 @@ export function parseRestaurant(el: OsmElement): Restaurant | undefined {
   }
   // Vegan food is always vegetarian too.
   if (diets.includes("vegan") && !diets.includes("vegetarian")) diets.push("vegetarian");
+  const street = t["addr:street"] && [t["addr:street"], t["addr:housenumber"]].filter(Boolean).join(" ");
+  const locality = [t["addr:postcode"], t["addr:city"] || t["addr:place"]].filter(Boolean).join(" ");
   return {
     id: `${el.type}/${el.id}`,
     ...c,
     name: t.name,
+    address: [street, locality].filter(Boolean).join(", ") || undefined,
     cuisines: [...cuisines],
     cuisineRaw: raw[0],
     diets,

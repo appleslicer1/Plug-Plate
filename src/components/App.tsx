@@ -4,7 +4,6 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Dices, LocateFixed, MapPin, RotateCw, Search, SlidersHorizontal, Utensils, Volume2, WifiOff, X, Zap } from "lucide-react";
 import BottomSheet, { type Detent } from "./BottomSheet";
-import ChargeTimer from "./ChargeTimer";
 import FilterSheet from "./FilterSheet";
 import { DetailView, ResultCard } from "./Results";
 import SearchPanel, { MY_LOCATION, type SearchValue, type When } from "./SearchPanel";
@@ -16,10 +15,12 @@ import { spokenCandidate } from "@/lib/text";
 import type { Candidate, ChargingStation, EmptyReason, FilterSettings, LatLon, PlanEvent, Place, RouteInfo, SortKey } from "@/lib/types";
 
 const MapView = dynamic(() => import("./MapView"), { ssr: false, loading: () => <div className="map" /> });
+const GoogleMapView = dynamic(() => import("./GoogleMapView"), { ssr: false, loading: () => <div className="map" /> });
+const googleMapsKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim();
+const googleMapsMapId = process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID?.trim();
 
 type Search = SearchValue & { nearby: boolean };
 type Snapshot = { key: string; at: number; route?: RouteInfo; stations: ChargingStation[]; candidates: Candidate[] };
-type Timer = { endsAt: number; totalMin: number; place: string } | null;
 
 const searchKey = (s: Search, settings: FilterSettings) =>
   JSON.stringify([s.nearby, s.start?.lat, s.start?.lon, s.destination?.lat, s.destination?.lon, s.waypoints.map((w) => [w.lat, w.lon]), s.when, settings]);
@@ -49,7 +50,6 @@ export default function App() {
   const [settings, setSettings, settingsLoaded] = useStored<FilterSettings>("pp.settings", DEFAULT_SETTINGS, sanitizeSettings);
   const [recents, setRecents] = useStored<Place[]>("pp.recents", []);
   const [favorites, setFavorites] = useStored<Candidate[]>("pp.favorites", []);
-  const [timer, setTimer] = useStored<Timer>("pp.timer", null);
   const [snapshot, setSnapshot] = useStored<Snapshot | null>("pp.last", null);
   const [sort, setSort] = useStored<SortKey>("pp.sort", "effort");
 
@@ -282,7 +282,7 @@ export default function App() {
 
   const applySuggestion = (patch: Partial<FilterSettings>) => setSettings((s) => ({ ...s, ...patch }));
 
-  const filterSummary = `${settings.minChargerPowerKW} kW ${settings.connectors.map((c) => CONNECTORS.find((x) => x.id === c)?.label).join("/")} · ${settings.maxDetourMinutes} min Umweg · ${settings.maxWalkMeters} m zu Fuß`;
+  const filterSummary = `${settings.minChargerPowerKW} kW ${settings.connectors.map((c) => CONNECTORS.find((x) => x.id === c)?.label).join("/")} · ${settings.maxDetourMinutes} min Umweg gesamt · ${settings.maxWalkMeters} m zu Fuß`;
 
   // ---------- Sheet content ----------
   let header: React.ReactNode;
@@ -294,6 +294,7 @@ export default function App() {
       <DetailView
         c={selected}
         nearby={viewingFavorite ? !selected.detourMinutes : !!search?.nearby}
+        start={!viewingFavorite && search?.start?.label !== MY_LOCATION ? search?.start : undefined}
         destination={viewingFavorite ? undefined : search?.destination}
         waypoints={viewingFavorite ? [] : (search?.waypoints ?? [])}
         favorite={isFav(selected)}
@@ -302,10 +303,6 @@ export default function App() {
           setDetent("medium");
         }}
         onToggleFavorite={() => toggleFavorite(selected)}
-        onStartTimer={() => {
-          haptic();
-          setTimer({ endsAt: Date.now() + settings.chargingMinutes * 60000, totalMin: settings.chargingMinutes, place: selected.restaurant.name });
-        }}
       />
     );
   } else if (search) {
@@ -443,18 +440,23 @@ export default function App() {
     );
   }
 
+  const mapProps = {
+    route: route?.coords,
+    stations,
+    candidates: viewingFavorite && selected ? [selected] : candidates,
+    selectedId,
+    user,
+    dark,
+    bottomInset: sheetH,
+    onSelect: (id: string) => select(id, viewingFavorite),
+  };
+  const osmMap = <MapView {...mapProps} />;
+
   return (
     <main className="app">
-      <MapView
-        route={route?.coords}
-        stations={stations}
-        candidates={viewingFavorite && selected ? [selected] : candidates}
-        selectedId={selectedId}
-        user={user}
-        dark={dark}
-        bottomInset={sheetH}
-        onSelect={(id) => select(id)}
-      />
+      {googleMapsKey && googleMapsMapId ? (
+        <GoogleMapView {...mapProps} apiKey={googleMapsKey} mapId={googleMapsMapId} fallback={osmMap} />
+      ) : osmMap}
 
       <div className="top-bar">
         <div className="brand glass" aria-label="Plug and Plate">
@@ -498,8 +500,6 @@ export default function App() {
         />
       )}
       {showFilter && <FilterSheet value={settings} onChange={setSettings} onClose={() => setShowFilter(false)} />}
-      {timer && <ChargeTimer {...timer} onClose={() => setTimer(null)} />}
-
     </main>
   );
 }

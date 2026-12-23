@@ -5,11 +5,10 @@ import { computeVisit, evaluateOpening, fmtTime, latestDeparture } from "./hours
 const thuNoon = new Date("2026-12-17T11:00:00Z");
 
 describe("computeVisit", () => {
-  it("adds drive, walk and charge times", () => {
-    const v = computeVisit(thuNoon, 45, 30, 4);
+  it("adds drive and walk times", () => {
+    const v = computeVisit(thuNoon, 45, 4);
     expect(fmtTime(v.arriveStation)).toBe("12:45");
     expect(fmtTime(v.visitStart)).toBe("12:49");
-    expect(fmtTime(v.chargeEnd)).toBe("13:15");
   });
 
   it("computes latest departure backwards from a meal time", () => {

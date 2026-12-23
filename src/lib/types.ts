@@ -21,7 +21,6 @@ export type SortKey = "effort" | "detour" | "walk";
 export type FilterSettings = {
   maxDetourMinutes: number;
   maxWalkMeters: number;
-  chargingMinutes: number;
   minChargerPowerKW: number;
   connectors: ConnectorType[];
   cuisines: Cuisine[];
@@ -42,6 +41,7 @@ export type ChargingStation = LatLon & {
 export type Restaurant = LatLon & {
   id: string;
   name: string;
+  address?: string;
   cuisines: Cuisine[];
   cuisineRaw?: string;
   diets: Diet[];
@@ -63,11 +63,11 @@ export type Candidate = {
   restaurant: Restaurant;
   detourMinutes: number;
   driveToStationMinutes: number;
+  routeLegIndex?: number;
   walkMeters: number;
   walkMinutes: number;
   walkEstimated: boolean;
   arriveStation: string;
-  chargeEnd: string;
   visitStart: string;
   departureLatest?: string;
   openState: OpenState;

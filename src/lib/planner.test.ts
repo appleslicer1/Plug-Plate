@@ -16,8 +16,9 @@ function mock(stations: OsmElement[], restaurants: OsmElement[]): Services {
   return {
     async route(points: LatLon[]) {
       const coords = Array.from({ length: 51 }, (_, i) => [12 + i * 0.01, 51] as [number, number]);
-      const dist = haversine(points[0], points[points.length - 1]);
-      return { coords, distanceM: dist, durationSec: dist / CAR_MPS, legDurationsSec: [dist / CAR_MPS], waypoints: points };
+      const distances = points.slice(1).map((p, i) => haversine(points[i], p));
+      const dist = distances.reduce((a, b) => a + b, 0);
+      return { coords, distanceM: dist, durationSec: dist / CAR_MPS, legDurationsSec: distances.map((d) => d / CAR_MPS), waypoints: points };
     },
     async table(points, profile, sources, destinations) {
       const v = profile === "car" ? CAR_MPS : FOOT_MPS;
@@ -72,8 +73,14 @@ describe("plan", () => {
     expect(c.walkMinutes).toBe(2);
     expect(c.arriveStation).toBe("12:12");
     expect(c.visitStart).toBe("12:14");
-    expect(c.chargeEnd).toBe("12:42");
+    expect(c).not.toHaveProperty("chargeEnd");
     expect(c.openState).toMatchObject({ kind: "open", closesAt: "23:00" });
+  });
+
+  it("reports the leg where the charger belongs for external navigation", async () => {
+    const waypoints = [{ lat: 51, lon: 12.1, label: "Davor" }, { lat: 51, lon: 12.4, label: "Danach" }];
+    const { candidates } = await run([S1], [R_NEAR], {}, { waypoints });
+    expect(candidates[0]?.routeLegIndex).toBe(1);
   });
 
   it("excludes restaurants beyond the walking limit", async () => {

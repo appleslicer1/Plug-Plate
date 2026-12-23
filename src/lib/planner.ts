@@ -87,14 +87,14 @@ export function emptyReason(code: EmptyReason["code"], s: FilterSettings, nearby
           s.minChargerPowerKW > 22
             ? { label: "Auch langsamere Säulen zeigen", patch: { minChargerPowerKW: 22 } }
             : s.maxDetourMinutes < 60
-              ? { label: `Umweg auf ${Math.min(60, s.maxDetourMinutes + 10)} min erhöhen`, patch: { maxDetourMinutes: Math.min(60, s.maxDetourMinutes + 10) } }
+              ? { label: `Umweg gesamt auf ${Math.min(60, s.maxDetourMinutes + 10)} min erhöhen`, patch: { maxDetourMinutes: Math.min(60, s.maxDetourMinutes + 10) } }
               : undefined,
       };
     case "noStationsInDetour": {
       const next = Math.min(60, s.maxDetourMinutes + 10);
       return {
         code,
-        message: `Alle passenden Ladesäulen sind mehr als ${s.maxDetourMinutes} min ${nearby ? "entfernt" : "Umweg"}.`,
+        message: `Alle passenden Ladesäulen sind mehr als ${s.maxDetourMinutes} min ${nearby ? "entfernt" : "Umweg gesamt"}.`,
         suggestion: s.maxDetourMinutes < 60 ? { label: `${next} min erlauben`, patch: { maxDetourMinutes: next } } : undefined,
       };
     }
@@ -123,7 +123,7 @@ export function emptyReason(code: EmptyReason["code"], s: FilterSettings, nearby
   }
 }
 
-type StationWithDrive = ChargingStation & { detourMin: number; driveMin: number };
+type StationWithDrive = ChargingStation & { detourMin: number; driveMin: number; routeLegIndex?: number };
 
 /**
  * Core algorithm (spec section 4). Yields events so the UI can show the route
@@ -202,6 +202,7 @@ export async function* plan(req: PlanRequest, svc: Services, now = new Date()): 
         ...st,
         detourMin: Math.max(0, Math.round((toS + fromS - legDur) / 60)),
         driveMin: Math.round((before + toS) / 60),
+        routeLegIndex: leg,
       });
     });
     withDrive = withDrive.filter((x) => x.detourMin <= s.maxDetourMinutes);
@@ -251,7 +252,7 @@ export async function* plan(req: PlanRequest, svc: Services, now = new Date()): 
 
   const buildCandidate = (st: StationWithDrive, r: Restaurant, walkM: number, walkSec: number, estimated: boolean) => {
     const walkMinutes = Math.max(1, Math.ceil(walkSec / 60));
-    let visit = computeVisit(departure, st.driveMin, s.chargingMinutes, walkMinutes);
+    let visit = computeVisit(departure, st.driveMin, walkMinutes);
     let departureLatest: string | undefined;
     if (mealTime) {
       const dep = latestDeparture(mealTime, st.driveMin, walkMinutes);
@@ -260,25 +261,25 @@ export async function* plan(req: PlanRequest, svc: Services, now = new Date()): 
         return undefined;
       }
       departureLatest = fmtTime(dep);
-      visit = computeVisit(dep, st.driveMin, s.chargingMinutes, walkMinutes);
+      visit = computeVisit(dep, st.driveMin, walkMinutes);
     }
     const openState = evaluateOpening(r.openingHours, visit.visitStart, s.openingBufferMinutes);
     if (s.requireOpenAtVisit && (openState.kind === "closed" || openState.kind === "closingSoon")) {
       counts.closed++;
       return undefined;
     }
-    const { detourMin, driveMin, ...station } = st;
+    const { detourMin, driveMin, routeLegIndex, ...station } = st;
     const c: Candidate = {
       id: `${r.id}@${st.id}`,
       station,
       restaurant: r,
       detourMinutes: detourMin,
       driveToStationMinutes: driveMin,
+      routeLegIndex,
       walkMeters: Math.round(walkM / 10) * 10,
       walkMinutes,
       walkEstimated: estimated,
       arriveStation: fmtTime(visit.arriveStation),
-      chargeEnd: fmtTime(visit.chargeEnd),
       visitStart: fmtTime(visit.visitStart),
       departureLatest,
       openState,

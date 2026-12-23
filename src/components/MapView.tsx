@@ -6,7 +6,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { cuisineInfo } from "@/lib/settings";
 import type { Candidate, ChargingStation, LatLon } from "@/lib/types";
 
-type Props = {
+export type MapViewProps = {
   route?: [number, number][];
   stations: ChargingStation[];
   candidates: Candidate[];
@@ -55,7 +55,7 @@ function addRouteLayer(map: MLMap, coords?: [number, number][]) {
   });
 }
 
-export default function MapView({ route, stations, candidates, selectedId, user, dark, bottomInset, onSelect }: Props) {
+export default function MapView({ route, stations, candidates, selectedId, user, dark, bottomInset, onSelect }: MapViewProps) {
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
   const libRef = useRef<typeof import("maplibre-gl") | null>(null);

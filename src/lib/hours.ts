@@ -65,15 +65,14 @@ export function evaluateOpening(value: string | undefined, visit: Date, bufferMi
   return { kind: "closed", opensAt };
 }
 
-export type VisitTimes = { arriveStation: Date; chargeEnd: Date; visitStart: Date };
+export type VisitTimes = { arriveStation: Date; visitStart: Date };
 
-/** Spec 3.3: arrival at charger, end of charging and arrival at the restaurant. */
-export function computeVisit(departure: Date, driveToStationMin: number, chargingMin: number, walkMin: number): VisitTimes {
+/** Arrival at the charger and at the restaurant. */
+export function computeVisit(departure: Date, driveToStationMin: number, walkMin: number): VisitTimes {
   const arriveStation = new Date(departure.getTime() + driveToStationMin * 60000);
   // The visit starts right after plugging in; charging runs while eating.
   const visitStart = new Date(arriveStation.getTime() + walkMin * 60000);
-  const chargeEnd = new Date(arriveStation.getTime() + chargingMin * 60000);
-  return { arriveStation, chargeEnd, visitStart };
+  return { arriveStation, visitStart };
 }
 
 /** Latest departure so that the meal starts at `mealTime`. */

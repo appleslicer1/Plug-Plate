@@ -34,7 +34,7 @@ function spokenOpen(s: OpenState) {
 
 export function detourText(c: Candidate, nearby: boolean) {
   if (nearby) return `${c.detourMinutes} min hin`;
-  return c.detourMinutes === 0 ? "Kein Umweg" : `+${c.detourMinutes} min`;
+  return `Umweg gesamt ${c.detourMinutes === 0 ? "0" : `+${c.detourMinutes}`} min`;
 }
 
 /** Sentence for VoiceOver and the read-aloud button (spec 6). */
@@ -43,8 +43,8 @@ export function spokenCandidate(c: Candidate, nearby: boolean) {
   const detour = nearby
     ? `${c.detourMinutes} Minuten Fahrt`
     : c.detourMinutes === 0
-      ? "kein Umweg"
-      : `Umweg ${c.detourMinutes} Minuten`;
+      ? "kein Umweg gesamt"
+      : `Umweg gesamt ${c.detourMinutes} Minuten`;
   const diets = c.restaurant.diets
     .map((d) => DIETS.find((x) => x.id === d)?.label)
     .filter(Boolean)

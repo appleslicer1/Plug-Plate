@@ -42,6 +42,17 @@ describe("parseRestaurant", () => {
   it("skips places without name", () => {
     expect(parseRestaurant({ type: "node", id: 3, lat: 1, lon: 1, tags: { amenity: "restaurant" } })).toBeUndefined();
   });
+
+  it("includes the restaurant address when OpenStreetMap provides it", () => {
+    const r = parseRestaurant({
+      type: "node",
+      id: 4,
+      lat: 51,
+      lon: 12,
+      tags: { amenity: "restaurant", name: "Bistro", "addr:street": "Hauptstraße", "addr:housenumber": "5", "addr:postcode": "04109", "addr:city": "Leipzig" },
+    });
+    expect(r?.address).toBe("Hauptstraße 5, 04109 Leipzig");
+  });
 });
 
 describe("sanitizeSettings", () => {

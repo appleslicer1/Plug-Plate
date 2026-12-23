@@ -6,17 +6,18 @@ import {
   Footprints,
   Globe,
   Heart,
+  MapPin,
   Navigation,
   Phone,
-  Timer,
   Utensils,
   Volume2,
   Zap,
 } from "lucide-react";
-import { appleMapsDriveUrl, appleMapsWalkUrl, speak } from "@/lib/client";
+import { speak } from "@/lib/client";
+import { googleMapsDriveUrl, googleMapsRestaurantUrl, googleMapsWalkUrl } from "@/lib/maps";
 import { CONNECTORS, cuisineInfo, DIETS } from "@/lib/settings";
 import { detourText, openLabel, spokenCandidate } from "@/lib/text";
-import type { Candidate, Place } from "@/lib/types";
+import type { Candidate, Place, Restaurant } from "@/lib/types";
 
 const connectorText = (c: Candidate) =>
   c.station.connectors.map((x) => CONNECTORS.find((k) => k.id === x)?.label ?? x).join(", ");
@@ -24,6 +25,28 @@ const connectorText = (c: Candidate) =>
 export function OpenBadge({ c }: { c: Candidate }) {
   const o = openLabel(c.openState);
   return <span className={`badge ${o.tone}`}>{o.text}</span>;
+}
+
+function RestaurantLinks({ restaurant }: { restaurant: Restaurant }) {
+  const { name, website } = restaurant;
+  return (
+    <div className="restaurant-links">
+      {website && /^https?:\/\//i.test(website) && (
+        <a className="text-btn" href={website} aria-label={`Website: ${name}`} target="_blank" rel="noopener noreferrer">
+          <Globe size={18} aria-hidden="true" /> Website
+        </a>
+      )}
+      <a
+        className="text-btn"
+        href={googleMapsRestaurantUrl(restaurant)}
+        aria-label={`Google Maps: ${name}`}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <MapPin size={18} aria-hidden="true" /> Google Maps
+      </a>
+    </div>
+  );
 }
 
 export function ResultCard({
@@ -39,64 +62,67 @@ export function ResultCard({
 }) {
   const info = cuisineInfo(c.restaurant.cuisines[0]);
   return (
-    <button type="button" className="card" onClick={onOpen} aria-label={spokenCandidate(c, nearby)}>
-      <span className="card-emoji" aria-hidden="true">
-        {info.emoji}
-      </span>
-      <span className="card-main">
-        <span className="card-title">
-          {c.restaurant.name}
-          {favorite && <Heart size={16} className="fav-icon" fill="currentColor" aria-hidden="true" />}
+    <div className="result-card">
+      <button type="button" className="card" onClick={onOpen} aria-label={spokenCandidate(c, nearby)}>
+        <span className="card-emoji" aria-hidden="true">
+          {info.emoji}
         </span>
-        <span className="card-sub">
-          {info.label} · <OpenBadge c={c} />
+        <span className="card-main">
+          <span className="card-title">
+            {c.restaurant.name}
+            {favorite && <Heart size={16} className="fav-icon" fill="currentColor" aria-hidden="true" />}
+          </span>
+          <span className="card-sub">
+            {info.label} · <OpenBadge c={c} />
+          </span>
+          <span className="metrics" aria-hidden="true">
+            <span className="metric">
+              <CarFront size={18} /> {detourText(c, nearby)}
+            </span>
+            <span className="metric">
+              <Footprints size={18} /> {c.walkMinutes} min · {c.walkMeters} m
+            </span>
+            <span className="metric">
+              <Zap size={18} /> {c.station.maxPowerKW ? `${c.station.maxPowerKW} kW` : connectorText(c)}
+            </span>
+          </span>
+          {c.restaurant.diets.length > 0 && (
+            <span className="diet-row" aria-hidden="true">
+              {c.restaurant.diets.map((d) => {
+                const x = DIETS.find((y) => y.id === d)!;
+                return (
+                  <span key={d} className="diet">
+                    {x.emoji} {x.label}
+                  </span>
+                );
+              })}
+            </span>
+          )}
         </span>
-        <span className="metrics" aria-hidden="true">
-          <span className="metric">
-            <CarFront size={18} /> {detourText(c, nearby)}
-          </span>
-          <span className="metric">
-            <Footprints size={18} /> {c.walkMinutes} min · {c.walkMeters} m
-          </span>
-          <span className="metric">
-            <Zap size={18} /> {c.station.maxPowerKW ? `${c.station.maxPowerKW} kW` : connectorText(c)}
-          </span>
-        </span>
-        {c.restaurant.diets.length > 0 && (
-          <span className="diet-row" aria-hidden="true">
-            {c.restaurant.diets.map((d) => {
-              const x = DIETS.find((y) => y.id === d)!;
-              return (
-                <span key={d} className="diet">
-                  {x.emoji} {x.label}
-                </span>
-              );
-            })}
-          </span>
-        )}
-      </span>
-    </button>
+      </button>
+      <RestaurantLinks restaurant={c.restaurant} />
+    </div>
   );
 }
 
 export function DetailView({
   c,
   nearby,
+  start,
   destination,
   waypoints,
   favorite,
   onBack,
   onToggleFavorite,
-  onStartTimer,
 }: {
   c: Candidate;
   nearby: boolean;
+  start?: Place;
   destination?: Place;
   waypoints: Place[];
   favorite: boolean;
   onBack: () => void;
   onToggleFavorite: () => void;
-  onStartTimer: () => void;
 }) {
   const info = cuisineInfo(c.restaurant.cuisines[0]);
   return (
@@ -134,12 +160,13 @@ export function DetailView({
         </div>
       </div>
       <OpenBadge c={c} />
+      <RestaurantLinks restaurant={c.restaurant} />
 
       <div className="tiles">
         <div className="tile">
           <CarFront size={26} aria-hidden="true" />
           <strong>{nearby ? `${c.detourMinutes} min` : c.detourMinutes === 0 ? "0 min" : `+${c.detourMinutes} min`}</strong>
-          <span>{nearby ? "Fahrt" : "Umweg"}</span>
+          <span>{nearby ? "Fahrt" : "Umweg gesamt"}</span>
         </div>
         <div className="tile">
           <Footprints size={26} aria-hidden="true" />
@@ -174,23 +201,20 @@ export function DetailView({
           <span>Essen ab</span>
           <strong>{c.visitStart}</strong>
         </li>
-        <li>
-          <CarFront size={20} aria-hidden="true" />
-          <span>Laden fertig</span>
-          <strong>{c.chargeEnd}</strong>
-        </li>
       </ol>
 
-      <a className="primary-btn" href={appleMapsDriveUrl(c, destination, waypoints)} target="_blank" rel="noopener noreferrer">
-        <Navigation size={24} /> In Apple Karten öffnen
+      <a className="primary-btn" href={googleMapsDriveUrl(c, destination, waypoints, start)} target="_blank" rel="noopener noreferrer">
+        <Navigation size={24} /> Fahrt in Google Maps
       </a>
       <div className="btn-row">
-        <a className="secondary-btn" href={appleMapsWalkUrl(c)} target="_blank" rel="noopener noreferrer">
+        <a className="secondary-btn" href={googleMapsWalkUrl(c)} target="_blank" rel="noopener noreferrer">
           <Footprints size={22} /> Fußweg
         </a>
-        <button type="button" className="secondary-btn" onClick={onStartTimer}>
-          <Timer size={22} /> Lade-Timer
-        </button>
+        {c.restaurant.phone && (
+          <a className="secondary-btn" href={`tel:${c.restaurant.phone.replace(/[^+\d]/g, "")}`}>
+            <Phone size={22} /> Anrufen
+          </a>
+        )}
       </div>
 
       <div className="group pad station-info">
@@ -205,20 +229,6 @@ export function DetailView({
         </p>
       </div>
 
-      {(c.restaurant.website || c.restaurant.phone) && (
-        <div className="btn-row">
-          {c.restaurant.website && (
-            <a className="secondary-btn" href={c.restaurant.website} target="_blank" rel="noopener noreferrer">
-              <Globe size={22} /> Website
-            </a>
-          )}
-          {c.restaurant.phone && (
-            <a className="secondary-btn" href={`tel:${c.restaurant.phone.replace(/[^+\d]/g, "")}`}>
-              <Phone size={22} /> Anrufen
-            </a>
-          )}
-        </div>
-      )}
       {c.restaurant.openingHours && <p className="footnote">Öffnungszeiten laut OpenStreetMap: {c.restaurant.openingHours}</p>}
     </div>
   );

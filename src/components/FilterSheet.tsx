@@ -19,6 +19,7 @@ function Slider({
   step,
   unit,
   hint,
+  disabled,
   onChange,
 }: {
   label: string;
@@ -28,6 +29,7 @@ function Slider({
   step: number;
   unit: string;
   hint?: string;
+  disabled?: boolean;
   onChange: (n: number) => void;
 }) {
   return (
@@ -44,6 +46,7 @@ function Slider({
         max={max}
         step={step}
         value={value}
+        disabled={disabled}
         aria-valuetext={`${value} ${unit}`}
         onChange={(e) => {
           haptic(5);
@@ -78,11 +81,11 @@ export default function FilterSheet({ value: s, onChange, onClose }: Props) {
       </header>
       <div className="modal-body">
         <p className="summary-big" aria-live="polite">
-          {s.maxDetourMinutes} min Umweg · {s.maxWalkMeters} m zu Fuß
+          {s.maxDetourMinutes} min Umweg gesamt · {s.maxWalkMeters} m zu Fuß
         </p>
 
         <div className="group pad">
-          <Slider label="Umweg höchstens" value={s.maxDetourMinutes} min={0} max={60} step={5} unit="min" onChange={(n) => set({ maxDetourMinutes: n })} />
+          <Slider label="Umweg gesamt höchstens" value={s.maxDetourMinutes} min={0} max={60} step={5} unit="min" onChange={(n) => set({ maxDetourMinutes: n })} />
           <Slider
             label="Fußweg höchstens"
             value={s.maxWalkMeters}
@@ -93,7 +96,6 @@ export default function FilterSheet({ value: s, onChange, onClose }: Props) {
             hint={`≈ ${Math.ceil(s.maxWalkMeters / 80)} min gehen`}
             onChange={(n) => set({ maxWalkMeters: n })}
           />
-          <Slider label="Ladezeit" value={s.chargingMinutes} min={10} max={90} step={5} unit="min" onChange={(n) => set({ chargingMinutes: n })} />
         </div>
 
         <h3 className="section-title">Ladesäule</h3>
@@ -174,6 +176,7 @@ export default function FilterSheet({ value: s, onChange, onClose }: Props) {
           <Slider
             label="Offen mindestens noch"
             value={s.openingBufferMinutes}
+            disabled={!s.requireOpenAtVisit}
             min={0}
             max={60}
             step={5}

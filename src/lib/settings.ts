@@ -3,7 +3,6 @@ import type { ConnectorType, Cuisine, Diet, FilterSettings, SortKey } from "./ty
 export const DEFAULT_SETTINGS: FilterSettings = {
   maxDetourMinutes: 10,
   maxWalkMeters: 300,
-  chargingMinutes: 30,
   minChargerPowerKW: 50,
   connectors: ["ccs2"],
   cuisines: [],
@@ -70,7 +69,6 @@ export function sanitizeSettings(raw: unknown): FilterSettings {
   return {
     maxDetourMinutes: clamp(s.maxDetourMinutes, 0, 60, 5, d.maxDetourMinutes),
     maxWalkMeters: clamp(s.maxWalkMeters, 100, 1000, 100, d.maxWalkMeters),
-    chargingMinutes: clamp(s.chargingMinutes, 10, 90, 5, d.chargingMinutes),
     minChargerPowerKW: POWER_OPTIONS.includes(s.minChargerPowerKW as 22)
       ? (s.minChargerPowerKW as number)
       : d.minChargerPowerKW,

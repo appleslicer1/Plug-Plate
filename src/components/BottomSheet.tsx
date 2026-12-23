@@ -32,10 +32,9 @@ export default function BottomSheet({ detent, onDetent, header, children, onHeig
   const h = heights(vh);
   const height = drag ?? h[detent];
 
-  const target = h[detent];
   useEffect(() => {
-    onHeight?.(target);
-  }, [target, onHeight]);
+    onHeight?.(height);
+  }, [height, onHeight]);
 
   const onPointerDown = (e: React.PointerEvent) => {
     if ((e.target as HTMLElement).closest("button, input, select, a")) return;

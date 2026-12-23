@@ -458,7 +458,10 @@ export async function searchGoogleRestaurants(
             regionCode: "de",
             pageSize: 20,
             locationRestriction: { rectangle: box(c, radiusM) },
-          }, diets, apiKey).catch(() => null),
+          }, diets, apiKey).catch((e) => {
+            console.warn("google diet text search failed", e instanceof Error ? e.message : e);
+            return null;
+          }),
         ),
       )
     : [];

@@ -15,7 +15,7 @@ Web-App (PWA) fürs iPhone: Findet Restaurants, die man während eines Schnellla
 - In OpenStreetMap als nicht mehr in Betrieb oder durchgehend geschlossen markierte Restaurants werden nicht angezeigt, unabhängig vom Öffnungszeitenfilter
 - **Genauer suchen** wiederholt die Suche bei Google feiner: Routen mit Essensart in ca. 12-km-Abschnitten (max. 20 Abfragen), sonst doppelt so viele Orte (16). Ohne Google-Anbindung erweitert der Button stattdessen den Fußweg um 300 m (max. 1.000 m)
 - Beim Start zeigt die Karte (mit Standortfreigabe) im Hintergrund nach und nach passende Restaurants mit Ladesäule in der Nähe; das Ergebnis wird pro Gegend und Filter 30 Minuten in der Sitzung zwischengespeichert (mit Google bis zu 8 Abfragen je Vorschau)
-- Auf der Karte haben Restaurant und zugehörige Ladesäule(n) dieselbe Farbe (nahe Säulen bekommen unterschiedliche Farben; gehören mehrere Säulen zu einem Restaurant, ist der Ring mehrfarbig)
+- Auf der Karte haben Restaurant und zugehörige Ladesäule(n) dieselbe Farbe (nahe Säulen bekommen unterschiedliche Farben; gehören mehrere Säulen zu einem Restaurant, ist der Ring mehrfarbig). Bis 8 Säulen ist jede Farbe eindeutig; bei mehr Säulen tragen Säulen und Restaurants zusätzlich eine Säulennummer (z. B. „3“ bzw. „1·3“)
 - Die Fußweg-Kachel im Detail öffnet den Fußweg von der Ladesäule zum Restaurant direkt in Google Maps
 - Autofahrt in Google Maps über die Ladesäule zum Ziel; Fußweg zum Restaurant separat
 - Leere Ergebnisse werden erklärt, mit Ein-Tipp-Vorschlag (z. B. „20 min erlauben“)

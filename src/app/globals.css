@@ -168,6 +168,28 @@ a {
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
   transition: transform 0.2s;
 }
+/* Station number, shown when colors repeat (more stations than palette colors). */
+.pin-station,
+.pin-food {
+  position: relative;
+}
+.pin-station[data-num]::after,
+.pin-food[data-num]::after {
+  content: attr(data-num);
+  position: absolute;
+  bottom: -7px;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #1c1c1e;
+  color: #fff;
+  font: 700 10px/15px -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  text-align: center;
+  white-space: nowrap;
+  border: 1px solid #fff;
+}
 .pin-food.selected {
   transform: scale(1.35);
   box-shadow: 0 0 0 2px #fff, 0 4px 14px rgba(0, 0, 0, 0.4);

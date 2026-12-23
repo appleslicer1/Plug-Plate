@@ -163,6 +163,8 @@ export default function MapView({ route, stations, candidates, selectedId, user,
       e.className = `pin-station${color ? " active" : ""}`;
       if (color) e.style.setProperty("--pin", color);
       e.innerHTML = BOLT;
+      const num = colors.stationLabel.get(s.id);
+      if (num) e.dataset.num = num;
       e.setAttribute("aria-label", /^lade/i.test(s.name) ? s.name : `Ladesäule ${s.name}`);
       markers.current.push(new lib.Marker({ element: e }).setLngLat([s.lon, s.lat]).addTo(map));
     }
@@ -172,7 +174,9 @@ export default function MapView({ route, stations, candidates, selectedId, user,
       e.className = `pin-food${c.id === selectedId ? " selected" : ""}`;
       e.style.setProperty("--ring", ringBackground(colors.restaurant.get(c.restaurant.id) ?? []));
       e.textContent = cuisineInfo(c.restaurant.cuisines[0]).emoji;
-      e.setAttribute("aria-label", c.restaurant.name);
+      const nums = colors.restaurantLabel.get(c.restaurant.id);
+      if (nums) e.dataset.num = nums;
+      e.setAttribute("aria-label", nums ? `${c.restaurant.name}, Ladesäule ${nums}` : c.restaurant.name);
       e.addEventListener("click", (ev) => {
         ev.stopPropagation();
         onSelectRef.current(c.id);

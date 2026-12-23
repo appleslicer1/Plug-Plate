@@ -8,12 +8,12 @@ const NEIGHBOR_METERS = 2500;
 
 /**
  * Gives every matched station a color and each restaurant the colors of its stations,
- * so pins that belong together look alike on the map.
+ * so pins that belong together look alike on the map. Up to `PIN_PALETTE.length` stations
+ * every color is unique; with more stations colors repeat, so every station also gets a
+ * number (in order of the best hit) that its restaurants show as well.
  */
 export function pinColors(candidates: Candidate[]) {
-  const stations = [...new Map(candidates.map((c) => [c.station.id, c.station])).values()].sort((a, b) =>
-    a.id.localeCompare(b.id),
-  );
+  const stations = [...new Map(candidates.map((c) => [c.station.id, c.station])).values()];
   const station = new Map<string, string>();
   for (const s of stations) {
     const nearby = new Set<string>();
@@ -26,14 +26,21 @@ export function pinColors(candidates: Candidate[]) {
     const pool = free.length ? free : PIN_PALETTE;
     station.set(s.id, pool.reduce((best, c) => (usage(c) < usage(best) ? c : best)));
   }
+  const stationLabel = new Map<string, string>();
+  if (stations.length > PIN_PALETTE.length) stations.forEach((s, i) => stationLabel.set(s.id, String(i + 1)));
   const restaurant = new Map<string, string[]>();
+  const numbers = new Map<string, string[]>();
   for (const c of candidates) {
     const list = restaurant.get(c.restaurant.id) ?? [];
     const color = station.get(c.station.id)!;
     if (!list.includes(color)) list.push(color);
     restaurant.set(c.restaurant.id, list);
+    const label = stationLabel.get(c.station.id);
+    const nums = numbers.get(c.restaurant.id) ?? [];
+    if (label && !nums.includes(label)) numbers.set(c.restaurant.id, [...nums, label]);
   }
-  return { station, restaurant };
+  const restaurantLabel = new Map([...numbers].map(([id, nums]) => [id, nums.join("·")]));
+  return { station, restaurant, stationLabel, restaurantLabel };
 }
 
 /** CSS background for a restaurant ring with one or more station colors. */

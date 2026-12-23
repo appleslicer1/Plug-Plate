@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { LocateFixed, MapPin, RotateCw, Search, SlidersHorizontal, WifiOff, X } from "lucide-react";
+import { CarFront, ChevronRight, Footprints, LocateFixed, MapPin, RotateCw, Search, SlidersHorizontal, WifiOff, X, Zap } from "lucide-react";
 import BottomSheet, { type Detent } from "./BottomSheet";
 import FilterSheet from "./FilterSheet";
 import Logo from "./Logo";
@@ -293,7 +293,7 @@ export default function App() {
 
   const applySuggestion = (patch: Partial<FilterSettings>) => setSettings((s) => ({ ...s, ...patch }));
 
-  const filterSummary = `${settings.minChargerPowerKW} kW ${settings.connectors.map((c) => CONNECTORS.find((x) => x.id === c)?.label).join("/")} · ${settings.maxDetourMinutes} min Umweg gesamt · ${settings.maxWalkMeters} m zu Fuß`;
+  const connectorSummary = settings.connectors.map((c) => CONNECTORS.find((x) => x.id === c)?.label).join("/");
 
   // ---------- Sheet content ----------
   let header: React.ReactNode;
@@ -481,8 +481,29 @@ export default function App() {
             <Search size={18} aria-hidden="true" /> Mit aktuellen Filtern suchen
           </button>
         </section>
-        <button type="button" className="filter-summary" onClick={() => setShowFilter(true)}>
-          <SlidersHorizontal size={20} /> {filterSummary}
+        <button
+          type="button"
+          className="filter-summary"
+          aria-label={`Filter ändern: ${settings.minChargerPowerKW} kW ${connectorSummary}, höchstens ${settings.maxDetourMinutes} Minuten Umweg gesamt, ${settings.maxWalkMeters} Meter zu Fuß`}
+          onClick={() => setShowFilter(true)}
+        >
+          <span className="filter-summary-head">
+            <SlidersHorizontal size={16} aria-hidden="true" /> Deine Filter
+            <span className="filter-summary-edit">
+              Ändern <ChevronRight size={16} aria-hidden="true" />
+            </span>
+          </span>
+          <span className="filter-pills" aria-hidden="true">
+            <span className="filter-pill">
+              <Zap size={15} /> {settings.minChargerPowerKW}&nbsp;kW {connectorSummary}
+            </span>
+            <span className="filter-pill">
+              <CarFront size={15} /> +{settings.maxDetourMinutes}&nbsp;min
+            </span>
+            <span className="filter-pill">
+              <Footprints size={15} /> {settings.maxWalkMeters}&nbsp;m
+            </span>
+          </span>
         </button>
         {favorites.length > 0 && (
           <>

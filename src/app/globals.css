@@ -352,13 +352,57 @@ a {
 }
 .filter-summary {
   display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 14px 14px;
+  border-radius: 14px;
+  background: var(--fill);
+  text-align: left;
+}
+.filter-summary:active {
+  opacity: 0.7;
+}
+.filter-summary-head {
+  display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 4px;
+  gap: 6px;
+  color: var(--label2);
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+.filter-summary-edit {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
   color: var(--accent);
   font-size: 15px;
   font-weight: 500;
-  text-align: left;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.filter-pill svg {
+  color: var(--accent);
+  flex: none;
 }
 
 /* ---------- Buttons ---------- */

@@ -7,7 +7,7 @@ import BottomSheet, { type Detent } from "./BottomSheet";
 import FilterSheet from "./FilterSheet";
 import Logo from "./Logo";
 import { DetailView, ResultCard } from "./Results";
-import SearchPanel, { MY_LOCATION, type SearchValue, type When } from "./SearchPanel";
+import SearchPanel, { MY_LOCATION, type SearchValue, type When, whenDate } from "./SearchPanel";
 import { deviceId, fmtDuration, fmtKm, getPosition, haptic, useOnline, useStored } from "@/lib/client";
 import { UserFacingError } from "@/lib/errors";
 import { googleMapsKey } from "@/lib/google-maps";
@@ -30,15 +30,6 @@ const withoutGoogle = (c: Candidate): Candidate =>
 
 const searchKey = (s: Search, settings: FilterSettings) =>
   JSON.stringify([s.nearby, s.start?.lat, s.start?.lon, s.destination?.lat, s.destination?.lon, s.waypoints.map((w) => [w.lat, w.lon]), s.when, settings]);
-
-/** Turns "HH:MM" into the next future occurrence (today or tomorrow). */
-function nextTime(hhmm: string): Date {
-  const [h, m] = hhmm.split(":").map(Number);
-  const d = new Date();
-  d.setHours(h, m, 0, 0);
-  if (d.getTime() < Date.now() - 5 * 60000) d.setDate(d.getDate() + 1);
-  return d;
-}
 
 function useDarkMode() {
   const [dark, setDark] = useState(false);
@@ -190,7 +181,7 @@ export default function App() {
       if (ctrl.signal.aborted) return;
 
       const when: When = s.when;
-      const t = when.mode === "now" ? undefined : nextTime(when.time).toISOString();
+      const t = when.mode === "now" ? undefined : whenDate(when).toISOString();
       const key = searchKey(s, cfg);
       const acc: Snapshot = { key, at: Date.now(), stations: [], candidates: [] };
       const merged = new Map<string, Candidate>();

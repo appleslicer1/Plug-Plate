@@ -5,7 +5,29 @@ import { Clock, LocateFixed, MapPin, Plus, Search, Utensils, X } from "lucide-re
 import { cuisineInfo, DIETS, QUICK_CUISINES } from "@/lib/settings";
 import type { Cuisine, Diet, LatLon, Place } from "@/lib/types";
 
-export type When = { mode: "now" | "depart" | "meal"; time: string };
+/** `time` is "HH:MM"; `date` is "YYYY-MM-DD" (local). Without date the next occurrence of `time` is used. */
+export type When = { mode: "now" | "depart" | "meal"; time: string; date?: string };
+
+const pad = (n: number) => String(n).padStart(2, "0");
+const isoDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+/** Turns "HH:MM" into the next future occurrence (today or tomorrow). */
+function nextTime(hhmm: string): Date {
+  const [h, m] = hhmm.split(":").map(Number);
+  const d = new Date();
+  d.setHours(h, m, 0, 0);
+  if (d.getTime() < Date.now() - 5 * 60000) d.setDate(d.getDate() + 1);
+  return d;
+}
+
+/** Resolves a chosen date and time; dates in the past fall back to the next occurrence of the time. */
+export function whenDate(when: Pick<When, "time" | "date">): Date {
+  if (when.date) {
+    const d = new Date(`${when.date}T${when.time}`);
+    if (Number.isFinite(d.getTime()) && d.getTime() >= Date.now() - 5 * 60000) return d;
+  }
+  return nextTime(when.time);
+}
 export type SearchValue = { start?: Place; destination?: Place; waypoints: Place[]; when: When };
 
 type Props = {
@@ -157,16 +179,20 @@ function PlaceInput({
 
 function defaultTime() {
   const d = new Date(Date.now() + 60 * 60000);
-  return `${String(d.getHours()).padStart(2, "0")}:${String(Math.floor(d.getMinutes() / 5) * 5).padStart(2, "0")}`;
+  return `${pad(d.getHours())}:${pad(Math.floor(d.getMinutes() / 5) * 5)}`;
 }
 
 export default function SearchPanel({ initial, user, recents, diets: initialDiets, onClose, onSubmit }: Props) {
   const [diets, setDiets] = useState(initialDiets);
-  const [v, setV] = useState<SearchValue>(() => ({
-    ...initial,
-    start: initial.start ?? { label: MY_LOCATION, lat: NaN, lon: NaN },
-    when: { ...initial.when, time: initial.when.time || defaultTime() },
-  }));
+  const [today] = useState(() => isoDate(new Date()));
+  const [v, setV] = useState<SearchValue>(() => {
+    const time = initial.when.time || defaultTime();
+    return {
+      ...initial,
+      start: initial.start ?? { label: MY_LOCATION, lat: NaN, lon: NaN },
+      when: { ...initial.when, time, date: isoDate(whenDate({ ...initial.when, time })) },
+    };
+  });
 
   // Without destination we search around the chosen start (needs a real place, not GPS).
   const canGo = !!v.start && (!!v.destination || Number.isFinite(v.start.lat));
@@ -247,11 +273,25 @@ export default function SearchPanel({ initial, user, recents, diets: initialDiet
           ))}
         </div>
         {v.when.mode !== "now" && (
-          <label className="time-row">
+          <div className="time-row">
             {v.when.mode === "meal" ? <Utensils size={24} /> : <Clock size={24} />}
-            <span>{v.when.mode === "meal" ? "Ich möchte essen um" : "Abfahrt um"}</span>
-            <input type="time" value={v.when.time} onChange={(e) => setV({ ...v, when: { ...v.when, time: e.target.value } })} />
-          </label>
+            <span>{v.when.mode === "meal" ? "Essen" : "Abfahrt"}</span>
+            <div className="time-inputs">
+              <input
+                type="date"
+                aria-label="Datum"
+                min={today}
+                value={v.when.date ?? today}
+                onChange={(e) => setV({ ...v, when: { ...v.when, date: e.target.value || today } })}
+              />
+              <input
+                type="time"
+                aria-label="Uhrzeit"
+                value={v.when.time}
+                onChange={(e) => setV({ ...v, when: { ...v.when, time: e.target.value } })}
+              />
+            </div>
+          </div>
         )}
 
         <h3 className="section-title">Ernährung</h3>

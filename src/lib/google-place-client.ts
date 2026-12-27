@@ -1,5 +1,5 @@
 import type { GooglePlaceErrorCode, GooglePlaceInfo } from "./google-places";
-import type { Restaurant } from "./types";
+import type { ChargerAvailability, ChargingStation, Restaurant } from "./types";
 
 export const googlePlacesEnabled = process.env.NEXT_PUBLIC_GOOGLE_PLACES_ENABLED === "true";
 
@@ -59,5 +59,36 @@ export function fetchGooglePlace(r: Restaurant): Promise<GooglePlaceInfo | null>
     cache.set(r.id, p);
     p.then(() => resolved.add(r.id), () => cache.delete(r.id));
   }
+  return p;
+}
+
+const CHARGER_TTL_MS = 2 * 60_000;
+const chargerCache = new Map<string, { at: number; p: Promise<ChargerAvailability | null> }>();
+
+async function requestCharger(s: ChargingStation): Promise<ChargerAvailability | null> {
+  let res: Response;
+  try {
+    res = await fetch("/api/charger-availability", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lat: s.lat, lon: s.lon, name: [s.name, s.operatorName].filter(Boolean).join(" ") }),
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch {
+    throw new GooglePlaceLookupError(navigator.onLine ? "Belegung konnte gerade nicht geladen werden." : "Du bist offline.");
+  }
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new GooglePlaceLookupError(body?.error ?? "Belegung konnte gerade nicht geladen werden.", body?.code);
+  return body?.availability ?? null;
+}
+
+/** Live occupancy changes quickly, so it is only reused for a short time; `fresh` forces a new lookup. */
+export function fetchChargerAvailability(s: ChargingStation, fresh = false): Promise<ChargerAvailability | null> {
+  const hit = chargerCache.get(s.id);
+  if (hit && !fresh && Date.now() - hit.at < CHARGER_TTL_MS) return hit.p;
+  const p = slot(() => requestCharger(s));
+  chargerCache.set(s.id, { at: Date.now(), p });
+  p.catch(() => chargerCache.delete(s.id));
+  if (chargerCache.size > 50) chargerCache.delete(chargerCache.keys().next().value!);
   return p;
 }

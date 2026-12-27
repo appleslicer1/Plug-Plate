@@ -136,6 +136,12 @@ describe("plan", () => {
     expect(none.empty?.code).toBe("filtered");
   });
 
+  it("hides excluded cuisines", async () => {
+    const list = [resto(25, 51.001, 12.25, { cuisine: "burger" }), resto(26, 51.0008, 12.2498, { cuisine: "pizza" })];
+    const { candidates } = await run([S1], list, { excludedCuisines: ["pizza"] });
+    expect(candidates.map((c) => c.restaurant.name)).toEqual(["R25"]);
+  });
+
   it("finds tagged fast food even when its specific cuisine is not listed", async () => {
     const burgerRestaurant = resto(23, 51.001, 12.25, { cuisine: "burger" });
     const takeaway = resto(24, 51.001, 12.25, { amenity: "fast_food", cuisine: "fish_and_chips" });
@@ -155,7 +161,7 @@ describe("plan", () => {
 
 describe("plan with Google restaurants", () => {
   const google: Restaurant = {
-    id: "google/x", name: "Gasthof Krone", lat: 51.001, lon: 12.25, cuisines: ["german"], diets: [], dietsNo: [],
+    id: "google/x", name: "Gasthof Krone", lat: 51.001, lon: 12.25, cuisines: ["regional"], diets: [], dietsNo: [],
     openingHours: "Mo-Su 11:00-23:00", google: { name: "Gasthof Krone", rating: 4.2 },
   };
   const collect = async (svc: Services, patch: Partial<FilterSettings> = {}) => {
@@ -179,7 +185,7 @@ describe("plan with Google restaurants", () => {
     const inn = { ...google, id: "google/inn", name: "Wirtshaus Schwarzer Bock", lat: 51.031, lon: 12.25 };
     const nearbySearch = vi.fn(async () => []);
     const svc = { ...mock([...onRoute, offRoute], []), googleRestaurants: nearbySearch, googleRestaurantsAlongRoute: async () => [inn] };
-    const events = await collect(svc, { cuisines: ["german"] });
+    const events = await collect(svc, { cuisines: ["regional"] });
     expect(names(events)).toEqual(["Wirtshaus Schwarzer Bock"]);
     const checked = events.find((e) => e.type === "stations");
     expect(checked?.type === "stations" && checked.stations.map((x) => x.lat)).toEqual([51.03]);
@@ -190,7 +196,7 @@ describe("plan with Google restaurants", () => {
     const far = { ...google, id: "google/far", lat: 51.5, lon: 13 };
     const nearbySearch = vi.fn(async () => [google]);
     const svc = { ...mock([S1], []), googleRestaurants: nearbySearch, googleRestaurantsAlongRoute: async () => [far] };
-    expect(names(await collect(svc, { cuisines: ["german"] }))).toEqual(["Gasthof Krone"]);
+    expect(names(await collect(svc, { cuisines: ["regional"] }))).toEqual(["Gasthof Krone"]);
     expect(nearbySearch).toHaveBeenCalledOnce();
   });
 
@@ -199,7 +205,7 @@ describe("plan with Google restaurants", () => {
       const along = vi.fn(async () => [google]);
       const svc = { ...mock([S1], []), googleRestaurantsAlongRoute: along };
       const events: PlanEvent[] = [];
-      const settings = { ...DEFAULT_SETTINGS, cuisines: ["german" as const] };
+      const settings = { ...DEFAULT_SETTINGS, cuisines: ["regional" as const] };
       for await (const e of plan({ start: A, destination: B, settings, precise }, svc, NOW)) events.push(e);
       expect(names(events)).toEqual(["Gasthof Krone"]);
       return along.mock.calls.length;

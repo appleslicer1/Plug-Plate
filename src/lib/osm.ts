@@ -1,3 +1,4 @@
+import { isRegionalTag, looksForeign, looksTraditional } from "./regional";
 import type { ChargingStation, ConnectorType, Cuisine, Diet, Restaurant } from "./types";
 
 export type OsmElement = {
@@ -65,15 +66,6 @@ export function parseStation(el: OsmElement): ChargingStation | undefined {
   };
 }
 
-// "Deutsch" means traditional inns, so these tags count only for sit-down restaurants (see isTraditionalGerman).
-const GERMAN_CUISINES = new Set([
-  "german", "regional", "bavarian", "franconian", "swabian", "baden", "hessian", "palatine", "saxon",
-  "thuringian", "westphalian", "rhenish", "frisian", "north_german", "austrian", "tyrolean", "alpine", "schnitzel",
-]);
-const TRADITIONAL_NAME =
-  /gasthaus|gasthof|gaststätte|gaststube|wirtshaus|wirtschaft|brauhaus|brauerei|bräu|stüberl|stube|ratskeller|keller|schänke|schenke|biergarten|hütte|krug|(^|[\s-])alm($|[\s-])|^(zum|zur|zu den)\s/i;
-const FOREIGN_NAME = /pizz|sushi|döner|doner|kebab|asia|china|thai|wok|burger|taco|curry|indian|griech|hellas|olymp|akropolis|italia|trattoria|osteria|ristorante|taverne|mediterran|nostrum|balkan|dalmatien/i;
-
 const CUISINE_MAP: Record<string, Cuisine> = {
   italian: "italian",
   pasta: "italian",
@@ -103,18 +95,14 @@ const CUISINE_MAP: Record<string, Cuisine> = {
   cake: "cafe",
 };
 
-/** Classic inn names ("Gasthof …", "Zum …") that are not foreign cuisine. */
-export const looksForeign = (name: string) => FOREIGN_NAME.test(name);
-export const looksTraditionalGerman = (name: string) => TRADITIONAL_NAME.test(name) && !looksForeign(name);
-
 const DIET_KEYS: Diet[] = ["vegan", "vegetarian", "gluten_free", "lactose_free", "halal", "kosher"];
 const FORMER_AMENITY_KEYS = ["disused:amenity", "abandoned:amenity", "was:amenity"];
 
-/** Sit-down, non-chain restaurants with German/regional cuisine or a classic inn name. */
-function isTraditionalGerman(t: Record<string, string>, raw: string[], hasOtherCuisine: boolean) {
+/** Sit-down, non-chain restaurants with the local cuisine of their country or a classic local name. */
+function isRegional(t: Record<string, string>, raw: string[], hasOtherCuisine: boolean, country?: string) {
   if (t.amenity !== "restaurant" || t.brand || t["brand:wikidata"]) return false;
-  if (raw.some((r) => GERMAN_CUISINES.has(r))) return true;
-  return !hasOtherCuisine && looksTraditionalGerman(t.name);
+  if (raw.some((r) => isRegionalTag(r, country))) return !looksForeign(t.name, country);
+  return !hasOtherCuisine && looksTraditional(t.name, country);
 }
 
 export function parseRestaurant(el: OsmElement): Restaurant | undefined {
@@ -130,7 +118,8 @@ export function parseRestaurant(el: OsmElement): Restaurant | undefined {
   const raw = (t.cuisine ?? "").toLowerCase().split(";").map((s) => s.trim()).filter(Boolean);
   const cuisines = new Set<Cuisine>();
   for (const r of raw) if (CUISINE_MAP[r]) cuisines.add(CUISINE_MAP[r]);
-  if (isTraditionalGerman(t, raw, cuisines.size > 0)) cuisines.add("german");
+  const country = /^[a-z]{2}$/i.test(t["addr:country"] ?? "") ? t["addr:country"].toUpperCase() : undefined;
+  if (isRegional(t, raw, cuisines.size > 0, country)) cuisines.add("regional");
   if (t.amenity === "cafe") cuisines.add("cafe");
   if (t.amenity === "fast_food") cuisines.add("fast_food");
   if (cuisines.size === 0) cuisines.add("other");
@@ -159,5 +148,6 @@ export function parseRestaurant(el: OsmElement): Restaurant | undefined {
     openingHours: t.opening_hours,
     website: t.website || t["contact:website"],
     phone: t.phone || t["contact:phone"],
+    ...(country ? { country } : {}),
   };
 }

@@ -4,7 +4,7 @@ export type Place = LatLon & { label: string; sub?: string };
 
 export type ConnectorType = "ccs2" | "type2" | "chademo";
 export type Cuisine =
-  | "german"
+  | "regional"
   | "italian"
   | "asian"
   | "turkish"
@@ -28,6 +28,8 @@ export type FilterSettings = {
   minAcPowerKW: number;
   connectors: ConnectorType[];
   cuisines: Cuisine[];
+  /** Cuisines that are never shown. */
+  excludedCuisines: Cuisine[];
   diets: Diet[];
   requireOpenAtVisit: boolean;
   openingBufferMinutes: number;
@@ -57,6 +59,8 @@ export type Restaurant = LatLon & {
   openingHours?: string;
   website?: string;
   phone?: string;
+  /** ISO 3166 country code, if known (decides what "regional" cuisine means). */
+  country?: string;
   /** Present when the restaurant comes from Google Places. Must not be stored permanently. */
   google?: GooglePlaceInfo;
 };
@@ -129,3 +133,25 @@ export type PlanEvent =
   | { type: "notice"; message: string }
   | { type: "error"; message: string }
   | { type: "done" };
+
+export type ChargerConnectorAvailability = {
+  type: ConnectorType | "tesla" | "other";
+  maxPowerKW?: number;
+  count: number;
+  available?: number;
+  outOfService?: number;
+};
+
+/** Live charger occupancy from Google Places; must not be stored permanently. */
+export type ChargerAvailability = {
+  name: string;
+  connectors: ChargerConnectorAvailability[];
+  /** Free connectors over all aggregations with live data; undefined when Google has no live data. */
+  available?: number;
+  /** Connectors covered by the live data. */
+  liveTotal?: number;
+  total: number;
+  outOfService?: number;
+  updatedAt?: string;
+  mapsUri?: string;
+};

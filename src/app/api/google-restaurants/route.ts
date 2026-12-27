@@ -26,7 +26,9 @@ const invalid = () => Response.json({ error: "Ungültige Anfrage" }, { status: 4
  */
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
-  const cuisines: Cuisine[] = Array.isArray(body?.cuisines) ? body.cuisines.filter((c: unknown) => CUISINE_IDS.has(c as string)) : [];
+  const cuisineList = (v: unknown): Cuisine[] => (Array.isArray(v) ? [...new Set<Cuisine>(v.filter((c) => CUISINE_IDS.has(c as string)))] : []);
+  const cuisines = cuisineList(body?.cuisines);
+  const excluded = cuisineList(body?.excluded);
   const diets: Diet[] = Array.isArray(body?.diets) ? [...new Set<Diet>(body.diets.filter((d: unknown) => DIET_IDS.has(d as string)))] : [];
   const polyline = typeof body?.polyline === "string" ? body.polyline : undefined;
   let search: () => Promise<unknown>;
@@ -46,7 +48,7 @@ export async function POST(request: Request) {
     ) {
       return invalid();
     }
-    search = () => searchGoogleRestaurants(centers, Math.round(radius), cuisines, diets);
+    search = () => searchGoogleRestaurants(centers, Math.round(radius), cuisines, diets, excluded);
   }
   if (!process.env.GOOGLE_PLACES_API_KEY) return fail("not_configured");
   if (rateLimited(request)) return fail("rate_limited");

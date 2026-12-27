@@ -20,6 +20,7 @@ import { googleMapsDriveUrl, googleMapsRestaurantUrl, googleMapsWalkUrl } from "
 import { CONNECTORS, cuisineInfo, DIETS } from "@/lib/settings";
 import { detourText, openLabel, spokenCandidate } from "@/lib/text";
 import type { Candidate, Place, Restaurant } from "@/lib/types";
+import ChargerAvailability from "./ChargerAvailability";
 import GoogleRestaurantRating from "./GoogleRestaurantRating";
 
 const connectorText = (c: Candidate) =>
@@ -228,6 +229,19 @@ export function DetailView({
         </div>
       </div>
 
+      <div className="group pad station-info">
+        <div className="field-label">Ladesäule</div>
+        <p>
+          <strong>{c.station.name}</strong>
+          {c.station.operatorName && c.station.operatorName !== c.station.name ? ` · ${c.station.operatorName}` : ""}
+        </p>
+        <p className="muted">
+          {connectorText(c)}
+          {c.station.pointCount ? ` · ${c.station.pointCount} Ladepunkte` : ""}
+        </p>
+        <ChargerAvailability key={c.station.id} station={c.station} />
+      </div>
+
       <ol className="timeline" aria-label="Zeitplan">
         {c.departureLatest && (
           <li>
@@ -256,18 +270,6 @@ export function DetailView({
           <Phone size={22} /> Anrufen
         </a>
       )}
-
-      <div className="group pad station-info">
-        <div className="field-label">Ladesäule</div>
-        <p>
-          <strong>{c.station.name}</strong>
-          {c.station.operatorName && c.station.operatorName !== c.station.name ? ` · ${c.station.operatorName}` : ""}
-        </p>
-        <p className="muted">
-          {connectorText(c)}
-          {c.station.pointCount ? ` · ${c.station.pointCount} Ladepunkte` : ""}
-        </p>
-      </div>
 
       {c.restaurant.openingHours && !c.restaurant.google && <p className="footnote">Öffnungszeiten laut OpenStreetMap: {c.restaurant.openingHours}</p>}
     </div>

@@ -545,6 +545,12 @@ a {
   border-color: var(--accent);
   color: #fff;
 }
+.chip.excluded {
+  background: var(--red-bg);
+  border-color: var(--red);
+  color: var(--red);
+  text-decoration: line-through;
+}
 
 /* ---------- Results ---------- */
 .results-head {
@@ -1192,4 +1198,26 @@ input[role="switch"]:checked::after {
     animation: none !important;
     transition: none !important;
   }
+}
+
+.charger-live {
+  margin-top: 8px;
+}
+.charger-live-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.charger-connectors {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+}
+.charger-connectors li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  font-size: 15px;
 }

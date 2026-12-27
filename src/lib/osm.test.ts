@@ -75,9 +75,15 @@ describe("parseRestaurant", () => {
     [{ amenity: "restaurant", name: "Wienerwald", cuisine: "german", brand: "Wienerwald" }, false],
     [{ amenity: "restaurant", name: "Pizzastube" }, false],
     [{ amenity: "restaurant", name: "Zur Akropolis", cuisine: "greek" }, false],
-  ])("counts only traditional sit-down places as German: %j", (tags, german) => {
+    [{ amenity: "restaurant", name: "Trattoria Roma" }, false],
+    [{ amenity: "restaurant", name: "Trattoria da Mario", "addr:country": "IT" }, true],
+    [{ amenity: "restaurant", name: "Auberge du Lac", "addr:country": "FR" }, true],
+    [{ amenity: "restaurant", name: "Le Bon Coin", cuisine: "french", "addr:country": "FR" }, true],
+    [{ amenity: "restaurant", name: "Le Bon Coin", cuisine: "french" }, false],
+    [{ amenity: "restaurant", name: "Gasthof Krone", "addr:country": "FR" }, false],
+  ])("counts only traditional sit-down places with local food as regional: %j", (tags, regional) => {
     const r = parseRestaurant({ type: "node", id: 5, lat: 1, lon: 1, tags })!;
-    expect(r.cuisines.includes("german")).toBe(german);
+    expect(r.cuisines.includes("regional")).toBe(regional);
   });
 });
 
@@ -85,6 +91,11 @@ describe("sanitizeSettings", () => {
   it("clamps values and drops unknown options", () => {
     const s = sanitizeSettings({ maxDetourMinutes: 99, maxWalkMeters: 40, minChargerPowerKW: 7, connectors: ["x"], cuisines: ["pizza", "bogus"] });
     expect(s).toMatchObject({ maxDetourMinutes: 60, maxWalkMeters: 100, minChargerPowerKW: 50, connectors: ["ccs2"], cuisines: ["pizza"] });
+  });
+
+  it("renames the old German cuisine and keeps excluded cuisines out of the chosen ones", () => {
+    const s = sanitizeSettings({ cuisines: ["german", "pizza", "cafe"], excludedCuisines: ["cafe", "bogus"] });
+    expect(s).toMatchObject({ cuisines: ["regional", "pizza"], excludedCuisines: ["cafe"] });
   });
 
   it("falls back to defaults for garbage", () => {

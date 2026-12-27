@@ -144,7 +144,33 @@ export default function FilterSheet({ value: s, onChange, onClose }: Props) {
           {CUISINES.map((c) => {
             const on = s.cuisines.includes(c.id);
             return (
-              <button key={c.id} type="button" aria-pressed={on} className={`chip${on ? " on" : ""}`} onClick={() => set({ cuisines: toggle(s.cuisines, c.id) })}>
+              <button
+                key={c.id}
+                type="button"
+                aria-pressed={on}
+                className={`chip${on ? " on" : ""}`}
+                onClick={() => set({ cuisines: toggle(s.cuisines, c.id), excludedCuisines: s.excludedCuisines.filter((x) => x !== c.id) })}
+              >
+                <span aria-hidden="true">{c.emoji}</span> {c.label}
+              </button>
+            );
+          })}
+        </div>
+        <p className="footnote">Regional heißt landestypisch: Gasthaus in Deutschland, Brasserie oder Auberge in Frankreich, Trattoria in Italien.</p>
+
+        <h3 className="section-title">Nicht anzeigen {s.excludedCuisines.length === 0 && <span className="muted">· nichts</span>}</h3>
+        <div className="chips" role="group" aria-label="Küchen ausschließen">
+          {CUISINES.map((c) => {
+            const off = s.excludedCuisines.includes(c.id);
+            return (
+              <button
+                key={c.id}
+                type="button"
+                aria-pressed={off}
+                aria-label={`${c.label} ausschließen`}
+                className={`chip${off ? " excluded" : ""}`}
+                onClick={() => set({ excludedCuisines: toggle(s.excludedCuisines, c.id), cuisines: s.cuisines.filter((x) => x !== c.id) })}
+              >
                 <span aria-hidden="true">{c.emoji}</span> {c.label}
               </button>
             );

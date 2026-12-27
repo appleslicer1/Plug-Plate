@@ -1,6 +1,6 @@
 import { haversine } from "./geo";
-import { looksForeign, looksTraditionalGerman } from "./osm";
-import type { Cuisine, Diet, GooglePlaceInfo, LatLon, Restaurant } from "./types";
+import { isRegionalType, looksForeign, looksTraditional, NEUTRAL_TYPES, REGIONAL_TYPES } from "./regional";
+import type { ChargerAvailability, ChargerConnectorAvailability, Cuisine, Diet, GooglePlaceInfo, LatLon, Restaurant } from "./types";
 
 export type { GooglePlaceInfo } from "./types";
 
@@ -80,6 +80,7 @@ type GooglePlace = {
   displayName?: { text?: string };
   location?: { latitude?: number; longitude?: number };
   shortFormattedAddress?: string;
+  addressComponents?: { shortText?: string; types?: string[] }[];
   types?: string[];
   primaryType?: string;
   rating?: number;
@@ -142,14 +143,12 @@ const NEARBY_FIELDS = [
   "places.googleMapsUri",
   "places.websiteUri",
   "places.nationalPhoneNumber",
+  "places.addressComponents",
 ].join(",");
 export const MAX_NEARBY_CENTERS = 8;
 export const MAX_NEARBY_RADIUS = 1500;
 
 const TYPE_CUISINE: Record<string, Cuisine> = {
-  german_restaurant: "german",
-  bavarian_restaurant: "german",
-  austrian_restaurant: "german",
   italian_restaurant: "italian",
   pizza_restaurant: "pizza",
   hamburger_restaurant: "burger",
@@ -279,6 +278,24 @@ export function detectDiets(place: GooglePlace): { diets: Diet[]; evidence: Part
   return { diets: Object.keys(DIET_WORDS).filter((d) => evidence[d as Diet]) as Diet[], evidence };
 }
 
+const countryOf = (place: GooglePlace) =>
+  place.addressComponents?.find((c) => c.types?.includes("country"))?.shortText?.toUpperCase();
+
+const SNACK_PRIMARY = ["fast_food_restaurant", "hamburger_restaurant", "sandwich_shop", "meal_takeaway"];
+
+/**
+ * "Regional" means traditional sit-down places with the local cuisine of their country: no snack bars and
+ * no places that also serve a foreign cuisine (e.g. a French restaurant in Germany).
+ */
+function isRegionalPlace(place: GooglePlace, types: string[], name: string, country?: string) {
+  if (SNACK_PRIMARY.includes(place.primaryType ?? "") || looksForeign(name, country)) return false;
+  const foreign = types.some(
+    (t) => (t.endsWith("_restaurant") && !NEUTRAL_TYPES.has(t) && !isRegionalType(t, country)) || t === "sandwich_shop",
+  );
+  if (foreign) return false;
+  return types.some((t) => isRegionalType(t, country)) || (types.includes("restaurant") && looksTraditional(name, country));
+}
+
 export function placeToRestaurant(place: GooglePlace): Restaurant | undefined {
   const name = place.displayName?.text?.trim();
   const lat = place.location?.latitude;
@@ -286,12 +303,11 @@ export function placeToRestaurant(place: GooglePlace): Restaurant | undefined {
   if (!place.id || !name || typeof lat !== "number" || typeof lon !== "number") return undefined;
   if (place.businessStatus === "CLOSED_PERMANENTLY" || place.businessStatus === "CLOSED_TEMPORARILY") return undefined;
   const types = place.types ?? [];
+  const all = [place.primaryType ?? "", ...types];
+  const country = countryOf(place);
   const cuisines = new Set<Cuisine>();
-  for (const t of [place.primaryType ?? "", ...types]) if (TYPE_CUISINE[t]) cuisines.add(TYPE_CUISINE[t]);
-  // "Deutsch" means traditional sit-down inns: no snack bars and no places that also serve a foreign cuisine.
-  const foreign = [...cuisines].some((c) => c !== "german" && c !== "cafe") || looksForeign(name);
-  if (cuisines.has("german") && (place.primaryType === "fast_food_restaurant" || foreign)) cuisines.delete("german");
-  if (cuisines.size === 0 && types.includes("restaurant") && looksTraditionalGerman(name)) cuisines.add("german");
+  for (const t of all) if (TYPE_CUISINE[t]) cuisines.add(TYPE_CUISINE[t]);
+  if (isRegionalPlace(place, all, name, country)) cuisines.add("regional");
   if (cuisines.size === 0) cuisines.add("other");
   const { diets, evidence } = detectDiets(place);
   return {
@@ -307,17 +323,19 @@ export function placeToRestaurant(place: GooglePlace): Restaurant | undefined {
     openingHours: googleHoursToOsm(place.currentOpeningHours ?? place.regularOpeningHours),
     website: place.websiteUri,
     phone: place.nationalPhoneNumber,
+    ...(country ? { country } : {}),
     google: { ...toInfo(place, name), ...(diets.length ? { dietEvidence: evidence } : {}) },
   };
 }
 
 const SNACK_TYPES = ["fast_food_restaurant", "hamburger_restaurant", "sandwich_shop", "meal_takeaway", "cafe", "coffee_shop", "bakery"];
-const FOREIGN_TYPES = [
-  "italian_restaurant", "pizza_restaurant", "chinese_restaurant", "japanese_restaurant", "sushi_restaurant", "thai_restaurant",
-  "vietnamese_restaurant", "indian_restaurant", "greek_restaurant", "turkish_restaurant", "mexican_restaurant", "middle_eastern_restaurant",
+// Cuisines that are not local anywhere along a European trip.
+const NON_LOCAL_TYPES = [
+  "pizza_restaurant", "chinese_restaurant", "japanese_restaurant", "sushi_restaurant", "thai_restaurant", "vietnamese_restaurant",
+  "indian_restaurant", "mexican_restaurant", "middle_eastern_restaurant", "asian_restaurant", "korean_restaurant", "american_restaurant",
 ];
 const CUISINE_TYPES: Record<Cuisine, string[]> = {
-  german: ["restaurant"],
+  regional: ["restaurant", ...REGIONAL_TYPES],
   italian: ["italian_restaurant", "pizza_restaurant"],
   pizza: ["pizza_restaurant"],
   burger: ["hamburger_restaurant", "fast_food_restaurant"],
@@ -330,8 +348,9 @@ const CUISINE_TYPES: Record<Cuisine, string[]> = {
   cafe: ["cafe", "coffee_shop"],
   other: ["restaurant"],
 };
+const DEFAULT_TYPES = ["restaurant", "fast_food_restaurant", "cafe", "coffee_shop"];
 const CUISINE_QUERY: Record<Cuisine, string> = {
-  german: "Gasthaus Wirtshaus deutsche Küche",
+  regional: "traditionelles Restaurant regionale Küche",
   italian: "italienisches Restaurant",
   pizza: "Pizzeria",
   burger: "Burger",
@@ -346,13 +365,20 @@ const CUISINE_QUERY: Record<Cuisine, string> = {
 };
 export const MAX_ROUTE_CUISINES = 3;
 
-/** Narrows the Google search to the chosen cuisines so the 20 results are not used up by unrelated places. */
-export function nearbyTypes(cuisines: Cuisine[]): { includedTypes: string[]; excludedPrimaryTypes?: string[] } {
-  if (!cuisines.length) return { includedTypes: ["restaurant", "fast_food_restaurant", "cafe", "coffee_shop"] };
-  const includedTypes = [...new Set(cuisines.flatMap((c) => CUISINE_TYPES[c]))];
-  // Only traditional sit-down German places are wanted, so skip snack bars and foreign cuisines.
-  if (cuisines.length === 1 && cuisines[0] === "german") return { includedTypes, excludedPrimaryTypes: [...SNACK_TYPES, ...FOREIGN_TYPES] };
-  return { includedTypes };
+/**
+ * Narrows the Google search to the chosen cuisines and leaves out excluded ones, so the 20 results
+ * are not used up by unrelated places.
+ */
+export function nearbyTypes(cuisines: Cuisine[], excluded: Cuisine[] = []): { includedTypes: string[]; excludedPrimaryTypes?: string[] } {
+  // Regional types depend on the country, so excluding "regional" is only applied after the search.
+  const skip = new Set(excluded.filter((c) => c !== "regional").flatMap((c) => CUISINE_TYPES[c]).filter((t) => t !== "restaurant"));
+  const wanted = cuisines.length ? [...new Set(cuisines.flatMap((c) => CUISINE_TYPES[c]))] : DEFAULT_TYPES;
+  const includedTypes = wanted.filter((t) => !skip.has(t));
+  if (!includedTypes.length) includedTypes.push("restaurant");
+  // Only traditional sit-down places are wanted, so skip snack bars and cuisines that are foreign everywhere.
+  if (cuisines.length === 1 && cuisines[0] === "regional") [...SNACK_TYPES, ...NON_LOCAL_TYPES].forEach((t) => skip.add(t));
+  const excludedPrimaryTypes = [...skip].filter((t) => !includedTypes.includes(t));
+  return excludedPrimaryTypes.length ? { includedTypes, excludedPrimaryTypes } : { includedTypes };
 }
 
 function collect(responses: unknown[]): Restaurant[] {
@@ -430,10 +456,11 @@ export async function searchGoogleRestaurants(
   radiusM: number,
   cuisines: Cuisine[] = [],
   diets: Diet[] = [],
+  excluded: Cuisine[] = [],
   apiKey = process.env.GOOGLE_PLACES_API_KEY,
 ): Promise<Restaurant[]> {
   if (!apiKey) throw new GooglePlaceError("not_configured");
-  const types = nearbyTypes(cuisines);
+  const types = nearbyTypes(cuisines, excluded);
   const responses = await Promise.all(
     centers.map((c) =>
       callWithDiets(NEARBY_ENDPOINT, {
@@ -466,4 +493,98 @@ export async function searchGoogleRestaurants(
       )
     : [];
   return collect([...dietResponses, ...responses]);
+}
+
+const EV_FIELDS = ["places.id", "places.displayName", "places.location", "places.evChargeOptions", "places.googleMapsUri"].join(",");
+export const CHARGER_MATCH_METERS = 150;
+
+type EvPlace = {
+  displayName?: { text?: string };
+  location?: { latitude?: number; longitude?: number };
+  googleMapsUri?: string;
+  evChargeOptions?: {
+    connectorCount?: number;
+    connectorAggregation?: {
+      type?: string;
+      maxChargeRateKw?: number;
+      count?: number;
+      availableCount?: number;
+      outOfServiceCount?: number;
+      availabilityLastUpdateTime?: string;
+    }[];
+  };
+};
+
+const EV_CONNECTORS: Record<string, ChargerConnectorAvailability["type"]> = {
+  EV_CONNECTOR_TYPE_CCS_COMBO_2: "ccs2",
+  EV_CONNECTOR_TYPE_TYPE_2: "type2",
+  EV_CONNECTOR_TYPE_CHADEMO: "chademo",
+  EV_CONNECTOR_TYPE_TESLA: "tesla",
+};
+const CONNECTOR_ORDER: ChargerConnectorAvailability["type"][] = ["ccs2", "type2", "chademo", "tesla", "other"];
+const count = (n: unknown) => (typeof n === "number" && Number.isFinite(n) && n >= 0 ? Math.round(n) : undefined);
+
+/** Sums Google's connector aggregations; availability is only set where Google has live data. */
+export function parseEvChargeOptions(place: EvPlace): ChargerAvailability | null {
+  const aggs = place.evChargeOptions?.connectorAggregation ?? [];
+  const connectors: ChargerConnectorAvailability[] = [];
+  let updatedAt: string | undefined;
+  for (const a of aggs) {
+    const n = count(a.count);
+    if (!n) continue;
+    const available = count(a.availableCount);
+    const outOfService = count(a.outOfServiceCount);
+    connectors.push({
+      type: EV_CONNECTORS[a.type ?? ""] ?? "other",
+      maxPowerKW: typeof a.maxChargeRateKw === "number" && a.maxChargeRateKw > 0 ? Math.round(a.maxChargeRateKw) : undefined,
+      count: n,
+      ...(available !== undefined ? { available: Math.min(n, available) } : {}),
+      ...(outOfService !== undefined ? { outOfService: Math.min(n, outOfService) } : {}),
+    });
+    const t = a.availabilityLastUpdateTime;
+    if (available !== undefined && t && !Number.isNaN(Date.parse(t)) && (!updatedAt || t > updatedAt)) updatedAt = t;
+  }
+  if (!connectors.length) return null;
+  connectors.sort((x, y) => CONNECTOR_ORDER.indexOf(x.type) - CONNECTOR_ORDER.indexOf(y.type) || (y.maxPowerKW ?? 0) - (x.maxPowerKW ?? 0));
+  const live = connectors.filter((c) => c.available !== undefined);
+  const sum = (list: ChargerConnectorAvailability[], f: (c: ChargerConnectorAvailability) => number | undefined) =>
+    list.reduce((a, c) => a + (f(c) ?? 0), 0);
+  return {
+    name: place.displayName?.text ?? "Ladestation",
+    connectors,
+    total: sum(connectors, (c) => c.count),
+    ...(live.length
+      ? { available: sum(live, (c) => c.available), liveTotal: sum(live, (c) => c.count), outOfService: sum(live, (c) => c.outOfService) }
+      : {}),
+    ...(updatedAt ? { updatedAt: new Date(updatedAt).toISOString() } : {}),
+    ...(place.googleMapsUri ? { mapsUri: place.googleMapsUri } : {}),
+  };
+}
+
+const GENERIC_WORDS = new Set(["ladestation", "ladesäule", "ladepunkt", "ladepark", "charging", "station", "chargers", "supercharger", "parkplatz"]);
+const words = (s: string) =>
+  new Set(s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 4 && !GENERIC_WORDS.has(w)));
+
+/**
+ * Live connector availability of the charger at this spot (Google Places "evChargeOptions").
+ * Several operators can share a site, so a place whose name matches the charger's name or operator wins.
+ */
+export async function lookupChargerAvailability(
+  query: LatLon & { name?: string },
+  apiKey = process.env.GOOGLE_PLACES_API_KEY,
+): Promise<ChargerAvailability | null> {
+  const body = await callGoogle(NEARBY_ENDPOINT, EV_FIELDS, {
+    includedTypes: ["electric_vehicle_charging_station"],
+    maxResultCount: 5,
+    rankPreference: "DISTANCE",
+    languageCode: "de",
+    locationRestriction: { circle: { center: { latitude: query.lat, longitude: query.lon }, radius: CHARGER_MATCH_METERS } },
+  }, apiKey);
+  const wanted = words(query.name ?? "");
+  const places = ((body as { places?: EvPlace[] } | null)?.places ?? [])
+    .map((p) => ({ p, d: haversine(query, { lat: p.location?.latitude ?? NaN, lon: p.location?.longitude ?? NaN }), info: parseEvChargeOptions(p) }))
+    .filter((x) => x.info && x.d <= CHARGER_MATCH_METERS)
+    .map((x) => ({ ...x, named: [...words(x.p.displayName?.text ?? "")].some((w) => wanted.has(w)) }))
+    .sort((a, b) => Number(b.named) - Number(a.named) || a.d - b.d);
+  return places[0]?.info ?? null;
 }

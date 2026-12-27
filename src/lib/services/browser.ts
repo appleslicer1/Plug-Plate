@@ -92,8 +92,8 @@ export const browserServices: Services = {
   overpass,
   ...(googlePlacesEnabled
     ? {
-        googleRestaurants: (centers: LatLon[], radius: number, cuisines: Cuisine[], diets: Diet[] = []) =>
-          googleSearch({ centers, radius, cuisines, diets }),
+        googleRestaurants: (centers: LatLon[], radius: number, cuisines: Cuisine[], diets: Diet[] = [], excluded: Cuisine[] = []) =>
+          googleSearch({ centers, radius, cuisines, diets, ...(excluded.length ? { excluded } : {}) }),
         googleRestaurantsAlongRoute: (route: Coord[], cuisines: Cuisine[], diets: Diet[] = []) =>
           googleSearch({ polyline: encodePolyline(route), cuisines, diets }),
       }

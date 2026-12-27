@@ -1,5 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { classifyGoogleError, googleHoursToOsm, GooglePlaceError, lookupGooglePlace, placeToRestaurant, dietQuery, routeQuery } from "./google-places";
+import {
+  classifyGoogleError,
+  dietQuery,
+  googleHoursToOsm,
+  GooglePlaceError,
+  lookupChargerAvailability,
+  lookupGooglePlace,
+  nearbyTypes,
+  parseEvChargeOptions,
+  placeToRestaurant,
+  routeQuery,
+} from "./google-places";
 
 const restaurant = { name: "Zur Post", lat: 48.1, lon: 11.5 };
 const respond = (status: number, body: unknown) => vi.stubGlobal("fetch", vi.fn(async () => Response.json(body, { status })));
@@ -82,14 +93,23 @@ describe("placeToRestaurant", () => {
   });
   it("keeps Google data and detects traditional German inns", () => {
     expect(placeToRestaurant(place({ rating: 4.6, userRatingCount: 80 }))).toMatchObject({
-      id: "google/abc", cuisines: ["german"], google: { rating: 4.6, ratingCount: 80 },
+      id: "google/abc", cuisines: ["regional"], google: { rating: 4.6, ratingCount: 80 },
     });
     expect(placeToRestaurant(place({ displayName: { text: "Pizzeria Roma" }, types: ["pizza_restaurant", "restaurant"] }))?.cuisines).toEqual(["pizza"]);
     expect(placeToRestaurant(place({ types: ["german_restaurant", "fast_food_restaurant"] }))?.cuisines).toEqual(["fast_food"]);
     expect(placeToRestaurant(place({ types: ["asian_restaurant", "german_restaurant"] }))?.cuisines).toEqual(["asian"]);
-    expect(placeToRestaurant(place({ types: ["cafe", "german_restaurant"] }))?.cuisines).toEqual(["german", "cafe"]);
+    expect(placeToRestaurant(place({ types: ["cafe", "german_restaurant"] }))?.cuisines).toEqual(["regional", "cafe"]);
     expect(placeToRestaurant(place({ displayName: { text: "Mare Nostrum im Gasthaus zum Lamm" }, types: ["german_restaurant"] }))?.cuisines).toEqual(["other"]);
   });
+  it("treats the local cuisine of the place's country as regional", () => {
+    const inFrance = { addressComponents: [{ shortText: "FR", types: ["country", "political"] }] };
+    const bistro = { displayName: { text: "Le Petit Bistro" }, types: ["french_restaurant", "restaurant"] };
+    expect(placeToRestaurant(place({ ...bistro, ...inFrance }))).toMatchObject({ cuisines: ["regional"], country: "FR" });
+    expect(placeToRestaurant(place(bistro))?.cuisines).toEqual(["other"]);
+    expect(placeToRestaurant(place({ displayName: { text: "Auberge du Lac" }, ...inFrance }))?.cuisines).toEqual(["regional"]);
+    expect(placeToRestaurant(place({ types: ["german_restaurant", "restaurant"], ...inFrance }))?.cuisines).toEqual(["other"]);
+  });
+
   it("drops places Google marks as closed", () => {
     expect(placeToRestaurant(place({ businessStatus: "CLOSED_PERMANENTLY" }))).toBeUndefined();
     expect(placeToRestaurant(place({ businessStatus: "CLOSED_TEMPORARILY" }))).toBeUndefined();
@@ -119,5 +139,68 @@ describe("routeQuery", () => {
     expect(routeQuery("italian")).toBe("italienisches Restaurant");
     expect(dietQuery([], ["vegan", "kosher"])).toBe("Restaurant vegan");
     expect(dietQuery([], ["kosher"])).toBeUndefined();
+  });
+});
+
+describe("nearbyTypes", () => {
+  it("leaves out excluded cuisines", () => {
+    expect(nearbyTypes([], ["cafe", "fast_food"])).toEqual({
+      includedTypes: ["restaurant"],
+      excludedPrimaryTypes: ["cafe", "coffee_shop", "fast_food_restaurant", "hamburger_restaurant", "sandwich_shop"],
+    });
+    expect(nearbyTypes(["italian"], ["pizza"])).toEqual({ includedTypes: ["italian_restaurant"], excludedPrimaryTypes: ["pizza_restaurant"] });
+  });
+
+  it("searches local cuisines of all countries for regional food", () => {
+    const { includedTypes, excludedPrimaryTypes } = nearbyTypes(["regional"]);
+    expect(includedTypes).toEqual(expect.arrayContaining(["restaurant", "german_restaurant", "french_restaurant", "italian_restaurant"]));
+    expect(excludedPrimaryTypes).toEqual(expect.arrayContaining(["fast_food_restaurant", "sushi_restaurant"]));
+    expect(excludedPrimaryTypes).not.toContain("italian_restaurant");
+  });
+});
+
+describe("charger availability", () => {
+  const agg = (type: string, kw: number, count: number, extra: Record<string, unknown> = {}) => ({ type, maxChargeRateKw: kw, count, ...extra });
+
+  it("sums live data per connector and overall", () => {
+    const info = parseEvChargeOptions({
+      displayName: { text: "IONITY Rasthof" },
+      evChargeOptions: {
+        connectorAggregation: [
+          agg("EV_CONNECTOR_TYPE_TYPE_2", 22, 2),
+          agg("EV_CONNECTOR_TYPE_CCS_COMBO_2", 350, 6, { availableCount: 2, outOfServiceCount: 1, availabilityLastUpdateTime: "2026-12-27T11:50:00Z" }),
+        ],
+      },
+    });
+    expect(info).toEqual({
+      name: "IONITY Rasthof",
+      connectors: [
+        { type: "ccs2", maxPowerKW: 350, count: 6, available: 2, outOfService: 1 },
+        { type: "type2", maxPowerKW: 22, count: 2 },
+      ],
+      total: 8,
+      available: 2,
+      liveTotal: 6,
+      outOfService: 1,
+      updatedAt: "2026-12-27T11:50:00.000Z",
+    });
+  });
+
+  it("has no availability without live data", () => {
+    const info = parseEvChargeOptions({ evChargeOptions: { connectorAggregation: [agg("EV_CONNECTOR_TYPE_TESLA", 250, 8)] } });
+    expect(info).toMatchObject({ total: 8, connectors: [{ type: "tesla", count: 8 }] });
+    expect(info?.available).toBeUndefined();
+    expect(parseEvChargeOptions({})).toBeNull();
+  });
+
+  it("prefers the charger whose name matches at a shared site", async () => {
+    const ev = (name: string, lat: number, free: number) => ({
+      displayName: { text: name },
+      location: { latitude: lat, longitude: 11 },
+      evChargeOptions: { connectorAggregation: [agg("EV_CONNECTOR_TYPE_CCS_COMBO_2", 150, 4, { availableCount: free })] },
+    });
+    respond(200, { places: [ev("Tesla Supercharger", 48.0001, 4), ev("EnBW Schnellladepark", 48.0005, 1), ev("Far away", 48.01, 3)] });
+    await expect(lookupChargerAvailability({ lat: 48, lon: 11, name: "Ladestation EnBW" }, "key")).resolves.toMatchObject({ name: "EnBW Schnellladepark", available: 1 });
+    await expect(lookupChargerAvailability({ lat: 48, lon: 11 }, "key")).resolves.toMatchObject({ name: "Tesla Supercharger" });
   });
 });

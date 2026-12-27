@@ -1,11 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { LatLon } from "./types";
 
+const identity = <T,>(v: unknown) => v as T;
+
 /** localStorage-backed state that survives app restarts (spec 3.5). */
-export function useStored<T>(key: string, initial: T, sanitize: (v: unknown) => T = (v) => v as T) {
+export function useStored<T>(key: string, initial: T, sanitize: (v: unknown) => T = identity) {
   const [value, setValue] = useState<T>(initial);
+  // State created by an older schema (e.g. kept across Fast Refresh) must not reach consumers unsanitized.
+  // Keep the reference when nothing changed so identity checks on the value stay meaningful.
+  const safeValue = useMemo(() => {
+    if (sanitize === identity) return value;
+    const clean = sanitize(value);
+    return JSON.stringify(clean) === JSON.stringify(value) ? value : clean;
+  }, [value, sanitize]);
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     try {
@@ -19,15 +28,15 @@ export function useStored<T>(key: string, initial: T, sanitize: (v: unknown) => 
   const update = useCallback(
     (v: T | ((prev: T) => T)) =>
       setValue((prev) => {
-        const next = typeof v === "function" ? (v as (p: T) => T)(prev) : v;
+        const next = typeof v === "function" ? (v as (p: T) => T)(sanitize(prev)) : v;
         try {
           localStorage.setItem(key, JSON.stringify(next));
         } catch {}
         return next;
       }),
-    [key],
+    [key, sanitize],
   );
-  return [value, update, loaded] as const;
+  return [safeValue, update, loaded] as const;
 }
 
 export function deviceId(): string {

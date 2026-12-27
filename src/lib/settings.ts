@@ -9,6 +9,7 @@ export const DEFAULT_SETTINGS: FilterSettings = {
   minAcPowerKW: 11,
   connectors: ["ccs2"],
   cuisines: [],
+  excludedCuisines: [],
   diets: [],
   requireOpenAtVisit: true,
   openingBufferMinutes: 15,
@@ -39,7 +40,7 @@ export function powerSummary(s: FilterSettings): string {
 }
 
 export const CUISINES: { id: Cuisine; label: string; emoji: string }[] = [
-  { id: "german", label: "Deutsch", emoji: "🥨" },
+  { id: "regional", label: "Regional", emoji: "🍲" },
   { id: "italian", label: "Italienisch", emoji: "🍝" },
   { id: "pizza", label: "Pizza", emoji: "🍕" },
   { id: "burger", label: "Burger", emoji: "🍔" },
@@ -52,7 +53,7 @@ export const CUISINES: { id: Cuisine; label: string; emoji: string }[] = [
   { id: "cafe", label: "Café", emoji: "☕️" },
 ];
 
-export const QUICK_CUISINES: Cuisine[] = ["german", "asian", "fast_food", "cafe"];
+export const QUICK_CUISINES: Cuisine[] = ["regional", "asian", "fast_food", "cafe"];
 
 export const DIETS: { id: Diet; label: string; emoji: string }[] = [
   { id: "vegan", label: "Vegan", emoji: "🌱" },
@@ -69,8 +70,13 @@ export const SORTS: { id: SortKey; label: string }[] = [
   { id: "walk", label: "Kurzer Fußweg" },
 ];
 
+/** "german" was renamed to "regional"; old favorites and settings may still contain it. */
+const LEGACY_CUISINES: Record<string, Cuisine> = { german: "regional" };
+const migrateCuisine = (c: unknown) => (typeof c === "string" && LEGACY_CUISINES[c]) || c;
+
 export function cuisineInfo(c: Cuisine) {
-  return CUISINES.find((x) => x.id === c) ?? { id: "other" as const, label: "Restaurant", emoji: "🍽️" };
+  const id = migrateCuisine(c);
+  return CUISINES.find((x) => x.id === id) ?? { id: "other" as const, label: "Restaurant", emoji: "🍽️" };
 }
 
 const clamp = (v: unknown, min: number, max: number, step: number, fallback: number) => {
@@ -88,6 +94,10 @@ export function sanitizeSettings(raw: unknown): FilterSettings {
   const s = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const d = DEFAULT_SETTINGS;
   const connectors = pickList(s.connectors, FILTER_CONNECTORS.map((c) => c.id));
+  const cuisineIds = CUISINES.map((c) => c.id);
+  const cuisineList = (v: unknown) => pickList(Array.isArray(v) ? v.map(migrateCuisine) : v, cuisineIds);
+  const cuisines = cuisineList(s.cuisines);
+  const excludedCuisines = cuisineList(s.excludedCuisines);
   return {
     maxDetourMinutes: clamp(s.maxDetourMinutes, 0, 60, 5, d.maxDetourMinutes),
     maxWalkMeters: clamp(s.maxWalkMeters, 100, MAX_WALK_METERS, 100, d.maxWalkMeters),
@@ -96,7 +106,8 @@ export function sanitizeSettings(raw: unknown): FilterSettings {
       : d.minChargerPowerKW,
     minAcPowerKW: AC_POWER_OPTIONS.includes(s.minAcPowerKW as 11) ? (s.minAcPowerKW as number) : d.minAcPowerKW,
     connectors: connectors.length ? connectors : d.connectors,
-    cuisines: pickList(s.cuisines, CUISINES.map((c) => c.id)),
+    cuisines: cuisines.filter((c) => !excludedCuisines.includes(c)),
+    excludedCuisines,
     diets: pickList(s.diets, DIETS.map((c) => c.id)),
     requireOpenAtVisit: typeof s.requireOpenAtVisit === "boolean" ? s.requireOpenAtVisit : d.requireOpenAtVisit,
     openingBufferMinutes: clamp(s.openingBufferMinutes, 0, 60, 5, d.openingBufferMinutes),

@@ -301,7 +301,8 @@ export default function App() {
     runWithSettings(s, cfg);
   };
 
-  const withCuisine = (cuisine?: Cuisine) => (cuisine ? { ...settings, cuisines: [cuisine] } : settings);
+  const withCuisine = (cuisine?: Cuisine) =>
+    cuisine ? { ...settings, cuisines: [cuisine], excludedCuisines: settings.excludedCuisines.filter((c) => c !== cuisine) } : settings;
   const nearbySearch = (cuisine?: Cuisine) => startSearch(
     { start: undefined, destination: undefined, waypoints: [], when: { mode: "now", time: "" } },
     withCuisine(cuisine),

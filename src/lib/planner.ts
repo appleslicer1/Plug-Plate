@@ -36,7 +36,7 @@ export interface Services {
   table(points: LatLon[], profile: "car" | "foot", sources: number[], destinations: number[]): Promise<TableResult>;
   overpass(query: string): Promise<OsmElement[]>;
   /** Restaurants from Google Places; when missing or failing, OpenStreetMap is used. */
-  googleRestaurants?(centers: LatLon[], radiusM: number, cuisines: Cuisine[], diets?: Diet[]): Promise<Restaurant[]>;
+  googleRestaurants?(centers: LatLon[], radiusM: number, cuisines: Cuisine[], diets?: Diet[], excluded?: Cuisine[]): Promise<Restaurant[]>;
   /** Restaurants of the chosen cuisines anywhere along the route (Google "search along route"). */
   googleRestaurantsAlongRoute?(route: Coord[], cuisines: Cuisine[], diets?: Diet[]): Promise<Restaurant[]>;
 }
@@ -129,8 +129,9 @@ export function stationMatches(s: ChargingStation, settings: FilterSettings): bo
   });
 }
 
-/** Cuisine must match if chosen. Diets only exclude places that explicitly say "no" (spec 8.2). */
+/** Cuisine must match if chosen and none may be excluded. Diets only exclude places that explicitly say "no" (spec 8.2). */
 export function restaurantMatches(r: Restaurant, settings: FilterSettings): boolean {
+  if (settings.excludedCuisines.some((c) => r.cuisines.includes(c))) return false;
   if (settings.cuisines.length && !r.cuisines.some((c) => settings.cuisines.includes(c))) return false;
   if (settings.diets.some((d) => r.dietsNo.includes(d))) return false;
   if (settings.minRating > 0 && r.google && (r.google.rating ?? 0) < settings.minRating) return false;
@@ -171,7 +172,7 @@ export function emptyReason(code: EmptyReason["code"], s: FilterSettings, nearby
         message: s.minRating > 0
           ? "Kein Restaurant passt zu deiner Küche, Ernährung oder Mindestbewertung."
           : "Kein Restaurant passt zu deiner Küche oder Ernährung.",
-        suggestion: { label: "Alle Restaurants zeigen", patch: { cuisines: [], diets: [], minRating: 0 } },
+        suggestion: { label: "Alle Restaurants zeigen", patch: { cuisines: [], excludedCuisines: [], diets: [], minRating: 0 } },
       };
     case "closed":
       return {
@@ -326,7 +327,7 @@ export async function* plan(req: PlanRequest, svc: Services, now = new Date()): 
         centers.slice(i * NEARBY_PER_CALL, (i + 1) * NEARBY_PER_CALL),
       );
       restaurants = (
-        await Promise.all(chunks.map((c) => nearbySearch(c, s.maxWalkMeters + GOOGLE_CLUSTER_M, s.cuisines, s.diets)))
+        await Promise.all(chunks.map((c) => nearbySearch(c, s.maxWalkMeters + GOOGLE_CLUSTER_M, s.cuisines, s.diets, s.excludedCuisines)))
       ).flat();
     } catch (e) {
       googleFailed = googleMessage(e);

@@ -92,10 +92,10 @@ export const browserServices: Services = {
   overpass,
   ...(googlePlacesEnabled
     ? {
-        googleRestaurants: (centers: LatLon[], radius: number, cuisines: Cuisine[], diets: Diet[] = [], excluded: Cuisine[] = []) =>
-          googleSearch({ centers, radius, cuisines, diets, ...(excluded.length ? { excluded } : {}) }),
-        googleRestaurantsAlongRoute: (route: Coord[], cuisines: Cuisine[], diets: Diet[] = []) =>
-          googleSearch({ polyline: encodePolyline(route), cuisines, diets }),
+        googleRestaurants: (centers: LatLon[], radius: number, cuisines: Cuisine[], diets: Diet[] = [], excluded: Cuisine[] = [], specialtyCoffee = false) =>
+          googleSearch({ centers, radius, cuisines, diets, ...(excluded.length ? { excluded } : {}), ...(specialtyCoffee ? { specialtyCoffee } : {}) }),
+        googleRestaurantsAlongRoute: (route: Coord[], cuisines: Cuisine[], diets: Diet[] = [], specialtyCoffee = false) =>
+          googleSearch({ polyline: encodePolyline(route), cuisines, diets, ...(specialtyCoffee ? { specialtyCoffee } : {}) }),
       }
     : {}),
 };

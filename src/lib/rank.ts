@@ -4,7 +4,7 @@ export const effort = (c: Pick<Candidate, "detourMinutes" | "walkMinutes">) => c
 
 export function sortCandidates(list: Candidate[], key: SortKey, diets: string[] = []): Candidate[] {
   const dietHits = (c: Candidate) => c.restaurant.diets.filter((d) => diets.includes(d)).length;
-  const openRank = (c: Candidate) => (c.openState.kind === "open" ? 0 : c.openState.kind === "unknown" ? 1 : 2);
+  const openRank = (c: Candidate) => (c.openState.kind === "open" ? 0 : c.openState.kind === "unknown" || c.openState.kind === "notChecked" ? 1 : 2);
   const primary = (c: Candidate) =>
     key === "detour" ? c.detourMinutes : key === "walk" ? c.walkMeters : effort(c);
   return [...list].sort(

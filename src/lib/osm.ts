@@ -1,3 +1,4 @@
+import { SPECIALTY_COFFEE_WORDS } from "./coffee";
 import { isRegionalTag, looksForeign, looksTraditional } from "./regional";
 import type { ChargingStation, ConnectorType, Cuisine, Diet, Restaurant } from "./types";
 
@@ -125,6 +126,11 @@ export function parseRestaurant(el: OsmElement): Restaurant | undefined {
   if (cuisines.size === 0) cuisines.add("other");
   const diets: Diet[] = [];
   const dietsNo: Diet[] = [];
+  // Small roasteries are tagged craft=coffee_roaster; micro-roasting cafés with microroasting=yes. Some cafés only
+  // say "Specialty Coffee" in their official name (e.g. "LOCALS Specialty Coffee" with the short name "Locals").
+  const specialtyCoffee =
+    cuisines.has("cafe") &&
+    (t.craft === "coffee_roaster" || t.microroasting === "yes" || [t.name, t.official_name, t.alt_name].some((n) => !!n && SPECIALTY_COFFEE_WORDS.test(n)));
   for (const d of DIET_KEYS) {
     const v = t[`diet:${d}`];
     // "cuisine=vegan" or a name like "Vegan Kitchen" count as well.
@@ -149,5 +155,6 @@ export function parseRestaurant(el: OsmElement): Restaurant | undefined {
     website: t.website || t["contact:website"],
     phone: t.phone || t["contact:phone"],
     ...(country ? { country } : {}),
+    specialtyCoffee,
   };
 }

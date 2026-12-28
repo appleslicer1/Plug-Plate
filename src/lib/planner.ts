@@ -2,7 +2,7 @@ import { haversine, nearestIndex, samplePolyline, thin, type Coord } from "./geo
 import { computeVisit, evaluateOpening, fmtTime, latestDeparture } from "./hours";
 import { parseRestaurant, parseStation, type OsmElement } from "./osm";
 import { effort } from "./rank";
-import { AC_POWER_OPTIONS, POWER_OPTIONS, powerSummary } from "./settings";
+import { AC_POWER_OPTIONS, POWER_OPTIONS, powerSummary, onlyCafesChosen } from "./settings";
 
 export { effort, sortCandidates } from "./rank";
 import type {
@@ -13,6 +13,7 @@ import type {
   EmptyReason,
   FilterSettings,
   LatLon,
+  OpenState,
   PlanEvent,
   PlanRequest,
   Restaurant,
@@ -36,9 +37,9 @@ export interface Services {
   table(points: LatLon[], profile: "car" | "foot", sources: number[], destinations: number[]): Promise<TableResult>;
   overpass(query: string): Promise<OsmElement[]>;
   /** Restaurants from Google Places; when missing or failing, OpenStreetMap is used. */
-  googleRestaurants?(centers: LatLon[], radiusM: number, cuisines: Cuisine[], diets?: Diet[], excluded?: Cuisine[]): Promise<Restaurant[]>;
+  googleRestaurants?(centers: LatLon[], radiusM: number, cuisines: Cuisine[], diets?: Diet[], excluded?: Cuisine[], specialtyCoffee?: boolean): Promise<Restaurant[]>;
   /** Restaurants of the chosen cuisines anywhere along the route (Google "search along route"). */
-  googleRestaurantsAlongRoute?(route: Coord[], cuisines: Cuisine[], diets?: Diet[]): Promise<Restaurant[]>;
+  googleRestaurantsAlongRoute?(route: Coord[], cuisines: Cuisine[], diets?: Diet[], specialtyCoffee?: boolean): Promise<Restaurant[]>;
 }
 
 export const MAX_STATIONS = 60;
@@ -129,10 +130,14 @@ export function stationMatches(s: ChargingStation, settings: FilterSettings): bo
   });
 }
 
+/** A chosen cuisine matches; with "Café" and specialty coffee only, a café must be a specialty coffee place. */
+const cuisineChosen = (c: Cuisine, r: Restaurant, s: FilterSettings) =>
+  s.cuisines.includes(c) && (c !== "cafe" || !s.specialtyCoffee || !!r.specialtyCoffee);
+
 /** Cuisine must match if chosen and none may be excluded. Diets only exclude places that explicitly say "no" (spec 8.2). */
 export function restaurantMatches(r: Restaurant, settings: FilterSettings): boolean {
   if (settings.excludedCuisines.some((c) => r.cuisines.includes(c))) return false;
-  if (settings.cuisines.length && !r.cuisines.some((c) => settings.cuisines.includes(c))) return false;
+  if (settings.cuisines.length && !r.cuisines.some((c) => cuisineChosen(c, r, settings))) return false;
   if (settings.diets.some((d) => r.dietsNo.includes(d))) return false;
   if (settings.minRating > 0 && r.google && (r.google.rating ?? 0) < settings.minRating) return false;
   return true;
@@ -161,27 +166,39 @@ export function emptyReason(code: EmptyReason["code"], s: FilterSettings, nearby
         suggestion: s.maxDetourMinutes < 60 ? { label: `${next} min erlauben`, patch: { maxDetourMinutes: next } } : undefined,
       };
     }
-    case "noRestaurants":
+    case "noRestaurants": {
+      const cafes = onlyCafesChosen(s.cuisines);
       return {
         code,
-        message: `Kein Restaurant in ${s.maxWalkMeters} m Fußweg rund um die Ladesäulen.`,
+        message: `Kein ${cafes ? "Café" : "Restaurant"} in ${s.maxWalkMeters} m Fußweg rund um die Ladesäulen.`,
       };
-    case "filtered":
+    }
+    case "filtered": {
+      const cafes = onlyCafesChosen(s.cuisines);
+      const place = cafes ? "Café" : "Restaurant";
       return {
         code,
         message: s.minRating > 0
-          ? "Kein Restaurant passt zu deiner Küche, Ernährung oder Mindestbewertung."
-          : "Kein Restaurant passt zu deiner Küche oder Ernährung.",
-        suggestion: { label: "Alle Restaurants zeigen", patch: { cuisines: [], excludedCuisines: [], diets: [], minRating: 0 } },
+          ? `Kein ${place} passt zu deiner Küche, Ernährung oder Mindestbewertung.`
+          : `Kein ${place} passt zu deiner Küche oder Ernährung.`,
+        suggestion: { label: cafes ? "Alle Cafés zeigen" : "Alle Restaurants zeigen", patch: { cuisines: [], excludedCuisines: [], diets: [], minRating: 0, specialtyCoffee: false } },
       };
-    case "closed":
+    }
+    case "closed": {
+      const cafes = onlyCafesChosen(s.cuisines);
       return {
         code,
-        message: "Zu deiner Essenszeit ist alles in der Nähe geschlossen.",
+        message: cafes ? "Zu deiner Besuchszeit sind alle Cafés in der Nähe geschlossen." : "Zu deiner Essenszeit ist alles in der Nähe geschlossen.",
         suggestion: { label: "Geschlossene trotzdem zeigen", patch: { requireOpenAtVisit: false } },
       };
+    }
     case "tooLate":
-      return { code, message: "Für diese Essenszeit müsstest du schon losgefahren sein. Wähle eine spätere Zeit." };
+      return {
+        code,
+        message: onlyCafesChosen(s.cuisines)
+          ? "Für diese Besuchszeit müsstest du schon losgefahren sein. Wähle eine spätere Zeit."
+          : "Für diese Essenszeit müsstest du schon losgefahren sein. Wähle eine spätere Zeit.",
+      };
   }
 }
 
@@ -193,6 +210,8 @@ type StationWithDrive = ChargingStation & { detourMin: number; driveMin: number;
  */
 export async function* plan(req: PlanRequest, svc: Services, now = new Date()): AsyncGenerator<PlanEvent> {
   const s = req.settings;
+  // Specialty coffee only applies when cafés are chosen; it also asks Google for the review texts.
+  const specialtyCoffee = s.specialtyCoffee && s.cuisines.includes("cafe");
   const nearby = !req.destination;
   const points: LatLon[] = [req.start, ...(req.waypoints ?? []).slice(0, 2), ...(req.destination ? [req.destination] : [])];
 
@@ -224,9 +243,16 @@ export async function* plan(req: PlanRequest, svc: Services, now = new Date()): 
   if (route && s.cuisines.length && svc.googleRestaurantsAlongRoute) {
     const search = svc.googleRestaurantsAlongRoute.bind(svc);
     const cuisines = s.cuisines.slice(0, ROUTE_MAX_CUISINES);
+    const sectionsFor = (calls: number) => routeSections(route.coords, route.distanceM, Math.floor(calls / cuisines.length), ROUTE_SECTION_M[mode]);
     // Google favours the big cities at both ends, so long routes are searched in sections.
-    const sections = routeSections(route.coords, route.distanceM, Math.floor(ROUTE_MAX_CALLS[mode] / cuisines.length), ROUTE_SECTION_M[mode]);
-    alongSearch = Promise.all(sections.map((part) => search(part, cuisines, s.diets))).then(
+    const plain = sectionsFor(ROUTE_MAX_CALLS[mode]).map((part) => search(part, cuisines, [], specialtyCoffee));
+    // A diet search only adds places: its keyword must not replace the cuisine query, because Google's 20 results
+    // per section would then be ranked by the diet and cuisine places near chargers would drop out.
+    const diet = s.diets.length
+      ? sectionsFor(ROUTE_MAX_CALLS[mode] / 2).map((part) => search(part, cuisines, s.diets, specialtyCoffee).catch(() => []))
+      : [];
+    // Diet results come first, so a place found twice keeps its diet details.
+    alongSearch = Promise.all([...diet, ...plain]).then(
       (parts) => parts.flat().filter((r) => restaurantMatches(r, s)),
       (e) => {
         googleFailed = googleMessage(e);
@@ -317,7 +343,7 @@ export async function* plan(req: PlanRequest, svc: Services, now = new Date()): 
   yield { type: "stations", stations: withDrive };
 
   // 4. Restaurants within walking radius of the remaining chargers.
-  yield { type: "progress", step: "Restaurants suchen" };
+  yield { type: "progress", step: onlyCafesChosen(s.cuisines) ? "Cafés suchen" : "Restaurants suchen" };
   let restaurants: Restaurant[] | undefined = restaurantFirst ? [] : undefined;
   if (svc.googleRestaurants && !googleFailed && !restaurantFirst) {
     try {
@@ -327,13 +353,15 @@ export async function* plan(req: PlanRequest, svc: Services, now = new Date()): 
         centers.slice(i * NEARBY_PER_CALL, (i + 1) * NEARBY_PER_CALL),
       );
       restaurants = (
-        await Promise.all(chunks.map((c) => nearbySearch(c, s.maxWalkMeters + GOOGLE_CLUSTER_M, s.cuisines, s.diets, s.excludedCuisines)))
+        await Promise.all(chunks.map((c) => nearbySearch(c, s.maxWalkMeters + GOOGLE_CLUSTER_M, s.cuisines, s.diets, s.excludedCuisines, specialtyCoffee)))
       ).flat();
     } catch (e) {
       googleFailed = googleMessage(e);
     }
   }
-  if (googleFailed) yield { type: "notice", message: `${googleFailed} Restaurants kommen deshalb aus OpenStreetMap.` };
+  if (googleFailed) {
+    yield { type: "notice", message: `${googleFailed} ${onlyCafesChosen(s.cuisines) ? "Cafés" : "Restaurants"} kommen deshalb aus OpenStreetMap.` };
+  }
   if (!restaurants) {
     restaurants = (await svc.overpass(restaurantQuery(withDrive, s.maxWalkMeters))).flatMap((el) => parseRestaurant(el) ?? []);
   }
@@ -371,8 +399,11 @@ export async function* plan(req: PlanRequest, svc: Services, now = new Date()): 
       departureLatest = fmtTime(dep);
       visit = computeVisit(dep, st.driveMin, walkMinutes);
     }
-    const openState = evaluateOpening(r.openingHours, visit.visitStart, s.openingBufferMinutes);
-    if (s.requireOpenAtVisit && (openState.kind === "closed" || openState.kind === "closingSoon")) {
+    // Opening hours are only looked at when closed places are hidden; otherwise they are not evaluated at all.
+    const openState: OpenState = s.requireOpenAtVisit
+      ? evaluateOpening(r.openingHours, visit.visitStart, s.openingBufferMinutes)
+      : { kind: "notChecked" };
+    if (openState.kind === "closed" || openState.kind === "closingSoon") {
       counts.closed++;
       return undefined;
     }

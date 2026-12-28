@@ -14,6 +14,7 @@ export const DEFAULT_SETTINGS: FilterSettings = {
   requireOpenAtVisit: true,
   openingBufferMinutes: 15,
   minRating: 0,
+  specialtyCoffee: false,
 };
 
 export const RATING_OPTIONS = [0, 3.5, 4, 4.5] as const;
@@ -79,6 +80,9 @@ export function cuisineInfo(c: Cuisine) {
   return CUISINES.find((x) => x.id === id) ?? { id: "other" as const, label: "Restaurant", emoji: "🍽️" };
 }
 
+/** Only cafés are chosen, so the texts should talk about cafés instead of restaurants. */
+export const onlyCafesChosen = (cuisines: Cuisine[]) => cuisines.length > 0 && cuisines.every((c) => c === "cafe");
+
 const clamp = (v: unknown, min: number, max: number, step: number, fallback: number) => {
   const n = typeof v === "number" && Number.isFinite(v) ? v : fallback;
   return Math.min(max, Math.max(min, Math.round(n / step) * step));
@@ -112,5 +116,6 @@ export function sanitizeSettings(raw: unknown): FilterSettings {
     requireOpenAtVisit: typeof s.requireOpenAtVisit === "boolean" ? s.requireOpenAtVisit : d.requireOpenAtVisit,
     openingBufferMinutes: clamp(s.openingBufferMinutes, 0, 60, 5, d.openingBufferMinutes),
     minRating: RATING_OPTIONS.includes(s.minRating as 0) ? (s.minRating as number) : d.minRating,
+    specialtyCoffee: typeof s.specialtyCoffee === "boolean" ? s.specialtyCoffee : d.specialtyCoffee,
   };
 }

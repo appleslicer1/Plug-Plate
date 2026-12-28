@@ -10,6 +10,8 @@ import {
   parseEvChargeOptions,
   placeToRestaurant,
   routeQuery,
+  searchGoogleAlongRoute,
+  searchGoogleRestaurants,
 } from "./google-places";
 
 const restaurant = { name: "Zur Post", lat: 48.1, lon: 11.5 };
@@ -131,13 +133,20 @@ describe("placeToRestaurant", () => {
     expect(placeToRestaurant(place({ types: ["vegan_restaurant", "restaurant"] }))!.diets).toEqual(["vegan", "vegetarian"]);
     expect(placeToRestaurant(place({ servesVegetarianFood: true }))!.diets).toEqual(["vegetarian"]);
   });
+
+  it("flags specialty coffee by roastery type or by what the place says about itself", () => {
+    expect(placeToRestaurant(place({ types: ["coffee_roastery", "cafe"] }))).toMatchObject({ cuisines: ["cafe"], specialtyCoffee: true });
+    expect(placeToRestaurant(place({ types: ["cafe"], reviews: [{ text: { text: "Best specialty coffee in town" } }] }))).toMatchObject({ specialtyCoffee: true });
+    expect(placeToRestaurant(place({ types: ["cafe"], reviews: [{ text: { text: "Kein Specialty Coffee, nur Pulver." } }] }))?.specialtyCoffee).toBe(false);
+    expect(placeToRestaurant(place({ types: ["cafe"] }))?.specialtyCoffee).toBe(false);
+  });
 });
 
 describe("routeQuery", () => {
   it("adds the chosen diet to the text search", () => {
-    expect(routeQuery("italian", ["vegan"])).toBe("italienisches Restaurant vegan");
+    expect(routeQuery("italian", ["vegan"])).toBe("italienisches Restaurant vegane Optionen");
     expect(routeQuery("italian")).toBe("italienisches Restaurant");
-    expect(dietQuery([], ["vegan", "kosher"])).toBe("Restaurant vegan");
+    expect(dietQuery([], ["vegan", "kosher"])).toBe("Restaurant vegane Optionen");
     expect(dietQuery([], ["kosher"])).toBeUndefined();
   });
 });
@@ -146,7 +155,7 @@ describe("nearbyTypes", () => {
   it("leaves out excluded cuisines", () => {
     expect(nearbyTypes([], ["cafe", "fast_food"])).toEqual({
       includedTypes: ["restaurant"],
-      excludedPrimaryTypes: ["cafe", "coffee_shop", "fast_food_restaurant", "hamburger_restaurant", "sandwich_shop"],
+      excludedPrimaryTypes: ["cafe", "coffee_shop", "coffee_roastery", "fast_food_restaurant", "hamburger_restaurant", "sandwich_shop"],
     });
     expect(nearbyTypes(["italian"], ["pizza"])).toEqual({ includedTypes: ["italian_restaurant"], excludedPrimaryTypes: ["pizza_restaurant"] });
   });
@@ -156,6 +165,43 @@ describe("nearbyTypes", () => {
     expect(includedTypes).toEqual(expect.arrayContaining(["restaurant", "german_restaurant", "french_restaurant", "italian_restaurant"]));
     expect(excludedPrimaryTypes).toEqual(expect.arrayContaining(["fast_food_restaurant", "sushi_restaurant"]));
     expect(excludedPrimaryTypes).not.toContain("italian_restaurant");
+  });
+});
+
+describe("searchGoogleRestaurants", () => {
+  it("retries without the extra fields when Google refuses them", async () => {
+    const place = { id: "abc", displayName: { text: "Gasthof Krone" }, location: { latitude: 48, longitude: 11 }, types: ["restaurant"] };
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      const fields = (init?.headers as Record<string, string>)["X-Goog-FieldMask"];
+      return fields.includes("reviews")
+        ? Response.json({ error: { status: "PERMISSION_DENIED" } }, { status: 403 })
+        : Response.json({ places: [place] });
+    }));
+    const found = await searchGoogleRestaurants([{ lat: 48, lon: 11 }], 300, ["regional"], ["vegan"], [], false, "key");
+    expect(found.map((r) => r.name)).toEqual(["Gasthof Krone"]);
+  });
+
+  it("looks for specialty coffee by name around each charger", async () => {
+    const queries: (string | undefined)[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      queries.push(JSON.parse(String(init?.body)).textQuery);
+      return Response.json({ places: [] });
+    }));
+    await searchGoogleRestaurants([{ lat: 48, lon: 11 }], 300, ["cafe"], [], [], true, "key");
+    expect(queries).toContain("Specialty Coffee Kaffeerösterei");
+  });
+});
+
+describe("specialty coffee along the route", () => {
+  it("asks for specialty coffee by name instead of plain cafés", async () => {
+    const queries: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      queries.push(JSON.parse(String(init?.body)).textQuery);
+      return Response.json({ places: [] });
+    }));
+    await searchGoogleAlongRoute("poly", ["cafe"], [], true, "key");
+    await searchGoogleAlongRoute("poly", ["cafe"], [], false, "key");
+    expect(queries).toEqual(["Specialty Coffee Kaffeerösterei", "Café"]);
   });
 });
 

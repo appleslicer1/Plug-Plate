@@ -158,6 +158,20 @@ export default function FilterSheet({ value: s, onChange, onClose }: Props) {
         </div>
         <p className="footnote">Regional heißt landestypisch: Gasthaus in Deutschland, Brasserie oder Auberge in Frankreich, Trattoria in Italien.</p>
 
+        {s.cuisines.includes("cafe") && (
+          <>
+            <div className="group pad">
+              <label className="switch-row">
+                <span>Nur Specialty Coffee</span>
+                <input type="checkbox" role="switch" checked={s.specialtyCoffee} onChange={(e) => set({ specialtyCoffee: e.target.checked })} />
+              </label>
+            </div>
+            <p className="footnote">
+              Gilt für Cafés: Röstereien und Orte, die sich als Specialty Coffee beschreiben (Google: Kategorie, Name, Beschreibung und Bewertungen).
+            </p>
+          </>
+        )}
+
         <h3 className="section-title">Nicht anzeigen {s.excludedCuisines.length === 0 && <span className="muted">· nichts</span>}</h3>
         <div className="chips" role="group" aria-label="Küchen ausschließen">
           {CUISINES.map((c) => {

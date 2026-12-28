@@ -31,10 +31,11 @@ export async function POST(request: Request) {
   const excluded = cuisineList(body?.excluded);
   const diets: Diet[] = Array.isArray(body?.diets) ? [...new Set<Diet>(body.diets.filter((d: unknown) => DIET_IDS.has(d as string)))] : [];
   const polyline = typeof body?.polyline === "string" ? body.polyline : undefined;
+  const specialtyCoffee = body?.specialtyCoffee === true;
   let search: () => Promise<unknown>;
   if (polyline !== undefined) {
     if (!polyline || polyline.length > 20000 || !cuisines.length || cuisines.length > MAX_ROUTE_CUISINES) return invalid();
-    search = () => searchGoogleAlongRoute(polyline, cuisines, diets);
+    search = () => searchGoogleAlongRoute(polyline, cuisines, diets, specialtyCoffee);
   } else {
     const centers = Array.isArray(body?.centers) ? body.centers.map(parseLatLon) : [];
     const radius = Number(body?.radius);
@@ -48,7 +49,7 @@ export async function POST(request: Request) {
     ) {
       return invalid();
     }
-    search = () => searchGoogleRestaurants(centers, Math.round(radius), cuisines, diets, excluded);
+    search = () => searchGoogleRestaurants(centers, Math.round(radius), cuisines, diets, excluded, specialtyCoffee);
   }
   if (!process.env.GOOGLE_PLACES_API_KEY) return fail("not_configured");
   if (rateLimited(request)) return fail("rate_limited");

@@ -1,3 +1,4 @@
+import { SPECIALTY_COFFEE_WORDS } from "./coffee";
 import { haversine } from "./geo";
 import { isRegionalType, looksForeign, looksTraditional, NEUTRAL_TYPES, REGIONAL_TYPES } from "./regional";
 import type { ChargerAvailability, ChargerConnectorAvailability, Cuisine, Diet, GooglePlaceInfo, LatLon, Restaurant } from "./types";
@@ -171,6 +172,7 @@ const TYPE_CUISINE: Record<string, Cuisine> = {
   cafe: "cafe",
   coffee_shop: "cafe",
   cafeteria: "cafe",
+  coffee_roastery: "cafe",
 };
 
 const OSM_DAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
@@ -217,8 +219,8 @@ export function googleHoursToOsm(hours?: Hours): string | undefined {
   return days.map((x) => `${OSM_DAYS[x.d]} ${x.text}`).join("; ");
 }
 
-/** Extra fields (Enterprise + Atmosphere SKU) only requested when a diet is chosen. */
-const DIET_FIELDS = [
+/** Extra fields (Enterprise + Atmosphere SKU) only requested for diet or specialty coffee detection. */
+const DETAIL_FIELDS = [
   "places.servesVegetarianFood",
   "places.editorialSummary",
   "places.generativeSummary",
@@ -278,6 +280,21 @@ export function detectDiets(place: GooglePlace): { diets: Diet[]; evidence: Part
   return { diets: Object.keys(DIET_WORDS).filter((d) => evidence[d as Diet]) as Diet[], evidence };
 }
 
+/** A roastery (Google type) or a place that calls itself specialty coffee in its name or texts. */
+function isSpecialtyCoffee(place: GooglePlace): boolean {
+  if ([place.primaryType, ...(place.types ?? [])].includes("coffee_roastery")) return true;
+  const texts = [
+    place.displayName?.text,
+    place.editorialSummary?.text,
+    place.generativeSummary?.overview?.text,
+    ...(place.reviews ?? []).flatMap((r) => [r.originalText?.text, r.text?.text]),
+  ];
+  return texts.some((text = "") => {
+    const m = SPECIALTY_COFFEE_WORDS.exec(text);
+    return !!m && !NEGATION.test(text.slice(Math.max(0, m.index - 40), m.index));
+  });
+}
+
 const countryOf = (place: GooglePlace) =>
   place.addressComponents?.find((c) => c.types?.includes("country"))?.shortText?.toUpperCase();
 
@@ -324,11 +341,12 @@ export function placeToRestaurant(place: GooglePlace): Restaurant | undefined {
     website: place.websiteUri,
     phone: place.nationalPhoneNumber,
     ...(country ? { country } : {}),
+    specialtyCoffee: cuisines.has("cafe") && isSpecialtyCoffee(place),
     google: { ...toInfo(place, name), ...(diets.length ? { dietEvidence: evidence } : {}) },
   };
 }
 
-const SNACK_TYPES = ["fast_food_restaurant", "hamburger_restaurant", "sandwich_shop", "meal_takeaway", "cafe", "coffee_shop", "bakery"];
+const SNACK_TYPES = ["fast_food_restaurant", "hamburger_restaurant", "sandwich_shop", "meal_takeaway", "cafe", "coffee_shop", "coffee_roastery", "bakery"];
 // Cuisines that are not local anywhere along a European trip.
 const NON_LOCAL_TYPES = [
   "pizza_restaurant", "chinese_restaurant", "japanese_restaurant", "sushi_restaurant", "thai_restaurant", "vietnamese_restaurant",
@@ -345,7 +363,7 @@ const CUISINE_TYPES: Record<Cuisine, string[]> = {
   greek: ["greek_restaurant"],
   indian: ["indian_restaurant"],
   mexican: ["mexican_restaurant"],
-  cafe: ["cafe", "coffee_shop"],
+  cafe: ["cafe", "coffee_shop", "coffee_roastery"],
   other: ["restaurant"],
 };
 const DEFAULT_TYPES = ["restaurant", "fast_food_restaurant", "cafe", "coffee_shop"];
@@ -392,18 +410,20 @@ function collect(responses: unknown[]): Restaurant[] {
   return [...out.values()];
 }
 
-const DIET_QUERY: Partial<Record<Diet, string>> = { vegan: "vegan", vegetarian: "vegetarisch", gluten_free: "glutenfrei", halal: "halal" };
+// "vegane Optionen" finds places that offer vegan dishes, not only vegan restaurants.
+const DIET_QUERY: Partial<Record<Diet, string>> = { vegan: "vegane Optionen", vegetarian: "vegetarisch", gluten_free: "glutenfrei", halal: "halal" };
 
 /**
- * With a diet chosen, asks Google for reviews and descriptions too. If Google rejects these fields,
+ * With a diet or specialty coffee chosen, asks Google for reviews and descriptions too. If Google rejects these fields,
  * the search runs without them rather than failing.
  */
-async function callWithDiets(endpoint: string, body: unknown, diets: Diet[], apiKey: string) {
-  if (!diets.length) return callGoogle(endpoint, NEARBY_FIELDS, body, apiKey);
+async function callWithDetails(endpoint: string, body: unknown, details: boolean, apiKey: string) {
+  if (!details) return callGoogle(endpoint, NEARBY_FIELDS, body, apiKey);
   try {
-    return await callGoogle(endpoint, `${NEARBY_FIELDS},${DIET_FIELDS}`, body, apiKey);
+    return await callGoogle(endpoint, `${NEARBY_FIELDS},${DETAIL_FIELDS}`, body, apiKey);
   } catch (e) {
-    if (e instanceof GooglePlaceError && e.code === "unavailable") return callGoogle(endpoint, NEARBY_FIELDS, body, apiKey);
+    // Google may refuse the extra fields with a permission error (classified as "key"); the base search still works.
+    if (e instanceof GooglePlaceError && (e.code === "unavailable" || e.code === "key")) return callGoogle(endpoint, NEARBY_FIELDS, body, apiKey);
     throw e;
   }
 }
@@ -411,9 +431,16 @@ async function callWithDiets(endpoint: string, body: unknown, diets: Diet[], api
 /** Text query for a cuisine; a chosen diet steers Google to places mentioning it (e.g. "vegan"). */
 const dietWords = (diets: Diet[]) => diets.map((d) => DIET_QUERY[d]).filter(Boolean).join(" ");
 
-export function routeQuery(cuisine: Cuisine, diets: Diet[] = []) {
+/**
+ * Specialty coffee is not a place type, so the text names it. A plain "Café" query would return 20 ordinary cafés
+ * per route section, and the specialty filter would keep almost none of them.
+ */
+const SPECIALTY_QUERY = "Specialty Coffee Kaffeerösterei";
+
+export function routeQuery(cuisine: Cuisine, diets: Diet[] = [], specialtyCoffee = false) {
+  const base = specialtyCoffee ? SPECIALTY_QUERY : CUISINE_QUERY[cuisine];
   const words = dietWords(diets);
-  return words ? `${CUISINE_QUERY[cuisine]} ${words}` : CUISINE_QUERY[cuisine];
+  return words ? `${base} ${words}` : base;
 }
 
 /** Text query for places near a charger that mention the diet, e.g. "Restaurant vegan"; undefined without such a diet. */
@@ -433,18 +460,20 @@ export async function searchGoogleAlongRoute(
   encodedPolyline: string,
   cuisines: Cuisine[],
   diets: Diet[] = [],
+  specialtyCoffee = false,
   apiKey = process.env.GOOGLE_PLACES_API_KEY,
 ): Promise<Restaurant[]> {
   if (!apiKey) throw new GooglePlaceError("not_configured");
+  const details = diets.length > 0 || specialtyCoffee;
   const responses = await Promise.all(
     cuisines.slice(0, MAX_ROUTE_CUISINES).map((c) =>
-      callWithDiets(ENDPOINT, {
-        textQuery: routeQuery(c, diets),
+      callWithDetails(ENDPOINT, {
+        textQuery: routeQuery(c, diets, specialtyCoffee && c === "cafe"),
         languageCode: "de",
         regionCode: "de",
         pageSize: 20,
         searchAlongRouteParameters: { polyline: { encodedPolyline } },
-      }, diets, apiKey),
+      }, details, apiKey),
     ),
   );
   return collect(responses);
@@ -457,42 +486,44 @@ export async function searchGoogleRestaurants(
   cuisines: Cuisine[] = [],
   diets: Diet[] = [],
   excluded: Cuisine[] = [],
+  specialtyCoffee = false,
   apiKey = process.env.GOOGLE_PLACES_API_KEY,
 ): Promise<Restaurant[]> {
   if (!apiKey) throw new GooglePlaceError("not_configured");
   const types = nearbyTypes(cuisines, excluded);
+  const details = diets.length > 0 || specialtyCoffee;
   const responses = await Promise.all(
     centers.map((c) =>
-      callWithDiets(NEARBY_ENDPOINT, {
+      callWithDetails(NEARBY_ENDPOINT, {
         ...types,
         maxResultCount: 20,
         rankPreference: "DISTANCE",
         languageCode: "de",
         regionCode: "de",
         locationRestriction: { circle: { center: { latitude: c.lat, longitude: c.lon }, radius: radiusM } },
-      }, diets, apiKey),
+      }, details, apiKey),
     ),
   );
-  // Nearby Search returns only the 20 closest places, so a vegan place a bit further away would be cut off.
-  // A text search ranks by relevance (incl. reviews) and finds those too.
-  const textQuery = dietQuery(cuisines, diets);
-  const dietResponses = textQuery
-    ? await Promise.all(
-        centers.map((c) =>
-          callWithDiets(ENDPOINT, {
-            textQuery,
-            languageCode: "de",
-            regionCode: "de",
-            pageSize: 20,
-            locationRestriction: { rectangle: box(c, radiusM) },
-          }, diets, apiKey).catch((e) => {
-            console.warn("google diet text search failed", e instanceof Error ? e.message : e);
-            return null;
-          }),
-        ),
-      )
-    : [];
-  return collect([...dietResponses, ...responses]);
+  // Nearby Search returns only the 20 closest places, so a vegan place or a specialty café a bit further away would
+  // be cut off. A text search ranks by relevance (incl. reviews) and finds those too.
+  const textQueries = [dietQuery(cuisines, diets), specialtyCoffee ? SPECIALTY_QUERY : undefined].filter((q): q is string => !!q);
+  const textResponses = await Promise.all(
+    textQueries.flatMap((textQuery) =>
+      centers.map((c) =>
+        callWithDetails(ENDPOINT, {
+          textQuery,
+          languageCode: "de",
+          regionCode: "de",
+          pageSize: 20,
+          locationRestriction: { rectangle: box(c, radiusM) },
+        }, details, apiKey).catch((e) => {
+          console.warn("google text search failed", e instanceof Error ? e.message : e);
+          return null;
+        }),
+      ),
+    ),
+  );
+  return collect([...textResponses, ...responses]);
 }
 
 const EV_FIELDS = ["places.id", "places.displayName", "places.location", "places.evChargeOptions", "places.googleMapsUri"].join(",");

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { haversine } from "./geo";
 import type { OsmElement } from "./osm";
-import { googleCenters, MAX_STATIONS, plan, routeSections, sortCandidates, stationMatches, type Services } from "./planner";
+import { emptyReason, googleCenters, MAX_STATIONS, plan, restaurantMatches, routeSections, sortCandidates, stationMatches, type Services } from "./planner";
 import { DEFAULT_SETTINGS } from "./settings";
 import type { Candidate, ConnectorType, FilterSettings, LatLon, PlanEvent, Restaurant } from "./types";
 
@@ -96,7 +96,7 @@ describe("plan", () => {
     expect(hidden.candidates).toHaveLength(0);
     expect(hidden.empty?.code).toBe("closed");
     const marked = await run([S1], [closed], { requireOpenAtVisit: false });
-    expect(marked.candidates[0].openState).toEqual({ kind: "closed", opensAt: "18:00" });
+    expect(marked.candidates[0].openState).toEqual({ kind: "notChecked" });
   });
 
   it("keeps restaurants with unknown opening hours", async () => {
@@ -109,7 +109,7 @@ describe("plan", () => {
     const closedToday = resto(15, 51.001, 12.25, { opening_hours: "Th off; Fr-We 11:00-23:00" });
     const { candidates } = await run([S1], [closedDown, closedToday], { requireOpenAtVisit: false });
     expect(candidates.map((c) => c.restaurant.name)).toEqual(["R15"]);
-    expect(candidates[0].openState.kind).toBe("closed");
+    expect(candidates[0].openState.kind).toBe("notChecked");
   });
 
   it("explains when no charger matches the plug type", async () => {
@@ -190,6 +190,32 @@ describe("plan with Google restaurants", () => {
     const checked = events.find((e) => e.type === "stations");
     expect(checked?.type === "stations" && checked.stations.map((x) => x.lat)).toEqual([51.03]);
     expect(nearbySearch).not.toHaveBeenCalled();
+  });
+
+  it("adds diet hits to the cuisine search along the route instead of replacing it", async () => {
+    const offRoute = station(1, 51.03, 12.25);
+    const inn = { ...google, id: "google/inn", name: "Wirtshaus Schwarzer Bock", lat: 51.031, lon: 12.25 };
+    const vegan = { ...google, id: "google/vegan", name: "Veggie Krone", lat: 51.0315, lon: 12.25, diets: ["vegan" as const] };
+    const along = vi.fn(async (_route: unknown, _cuisines: unknown, diets: string[] = []) => (diets.length ? [vegan] : [inn]));
+    const svc = { ...mock([offRoute], []), googleRestaurantsAlongRoute: along };
+    const events = await collect(svc, { cuisines: ["regional"], diets: ["vegan"] });
+    expect(along.mock.calls.map((c) => c[2])).toEqual(expect.arrayContaining([[], ["vegan"]]));
+    expect(names(events).sort()).toEqual(["Veggie Krone", "Wirtshaus Schwarzer Bock"]);
+  });
+
+  it("keeps the cuisine results when the diet search fails", async () => {
+    const offRoute = station(1, 51.03, 12.25);
+    const inn = { ...google, id: "google/inn", name: "Wirtshaus Schwarzer Bock", lat: 51.031, lon: 12.25 };
+    const svc = {
+      ...mock([offRoute], []),
+      googleRestaurantsAlongRoute: async (_route: unknown, _cuisines: unknown, diets: string[] = []) => {
+        if (diets.length) throw new Error("Google antwortet gerade nicht.");
+        return [inn];
+      },
+    };
+    const events = await collect(svc, { cuisines: ["regional"], diets: ["vegan"] });
+    expect(names(events)).toEqual(["Wirtshaus Schwarzer Bock"]);
+    expect(events.find((e) => e.type === "notice")).toBeUndefined();
   });
 
   it("searches around chargers when no hit along the route has a charger nearby", async () => {
@@ -286,5 +312,36 @@ describe("sortCandidates", () => {
   it("puts places with the chosen diet first", () => {
     const vegan = { ...c("v", 9, 600, 8), restaurant: { name: "v", diets: ["vegan"] } } as unknown as Candidate;
     expect(sortCandidates([...list, vegan], "effort", ["vegan"]).map((x) => x.id)).toEqual(["v", "c", "a", "b", "d"]);
+  });
+
+  it("does not rank by opening hours that were not checked", () => {
+    // Same effort; the unchecked place must not fall behind a closed one.
+    expect(sortCandidates([c("d", 0, 50, 1, "closed"), c("u", 0, 50, 1, "notChecked")], "effort").map((x) => x.id)).toEqual(["u", "d"]);
+  });
+});
+
+describe("empty messages name the places that are searched", () => {
+  it("says Café when only cafés are chosen", () => {
+    expect(emptyReason("noRestaurants", { ...DEFAULT_SETTINGS, cuisines: ["cafe"] }, true).message).toMatch(/^Kein Café in/);
+    expect(emptyReason("filtered", { ...DEFAULT_SETTINGS, cuisines: ["cafe"] }, true).suggestion?.label).toBe("Alle Cafés zeigen");
+    expect(emptyReason("noRestaurants", { ...DEFAULT_SETTINGS, cuisines: ["cafe", "regional"] }, true).message).toMatch(/^Kein Restaurant in/);
+    expect(emptyReason("closed", { ...DEFAULT_SETTINGS, cuisines: ["cafe"] }, true).message).toMatch(/^Zu deiner Besuchszeit sind alle Cafés/);
+  });
+});
+
+describe("restaurantMatches with specialty coffee", () => {
+  const cafe: Restaurant = { id: "a", name: "Café Mitte", lat: 51, lon: 12, cuisines: ["cafe"], diets: [], dietsNo: [], specialtyCoffee: false };
+  const roastery: Restaurant = { ...cafe, id: "b", name: "Rösterei", specialtyCoffee: true };
+  const inn: Restaurant = { ...cafe, id: "c", name: "Gasthof", cuisines: ["regional", "cafe"] };
+  const onlySpecialty: FilterSettings = { ...DEFAULT_SETTINGS, cuisines: ["cafe"], specialtyCoffee: true };
+
+  it("lets only specialty coffee places through when café is chosen", () => {
+    expect(restaurantMatches(cafe, onlySpecialty)).toBe(false);
+    expect(restaurantMatches(roastery, onlySpecialty)).toBe(true);
+    expect(restaurantMatches(cafe, { ...onlySpecialty, specialtyCoffee: false })).toBe(true);
+    // A place that is also a regional inn matches through the other cuisine.
+    expect(restaurantMatches(inn, { ...onlySpecialty, cuisines: ["regional", "cafe"] })).toBe(true);
+    // Without café chosen the option has no effect.
+    expect(restaurantMatches(cafe, { ...DEFAULT_SETTINGS, specialtyCoffee: true })).toBe(true);
   });
 });

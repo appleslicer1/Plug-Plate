@@ -82,7 +82,7 @@ export default function GoogleRestaurantRating({ restaurant }: { restaurant: Res
   const [attempt, setAttempt] = useState(() => (hasGooglePlace(restaurant) ? 1 : 0));
   if (!googlePlacesEnabled) return null;
   return (
-    <section className="restaurant-rating" aria-label="Google-Infos zum Restaurant">
+    <section className="restaurant-rating" aria-label={restaurant.cuisines.every((c) => c === "cafe") ? "Google-Infos zum Café" : "Google-Infos zum Restaurant"}>
       {attempt === 0 ? (
         <button type="button" className="secondary-btn" onClick={() => setAttempt(1)}>
           <Star size={18} aria-hidden="true" /> Bewertung &amp; aktuelle Öffnungszeiten laden

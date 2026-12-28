@@ -35,6 +35,8 @@ type Props = {
   user?: LatLon;
   recents: Place[];
   diets: Diet[];
+  /** Only cafés are chosen; the search button then names cafés. */
+  cafesOnly?: boolean;
   onClose: () => void;
   onSubmit: (v: SearchValue, cuisine: Cuisine | undefined, diets: Diet[]) => void;
 };
@@ -182,7 +184,7 @@ function defaultTime() {
   return `${pad(d.getHours())}:${pad(Math.floor(d.getMinutes() / 5) * 5)}`;
 }
 
-export default function SearchPanel({ initial, user, recents, diets: initialDiets, onClose, onSubmit }: Props) {
+export default function SearchPanel({ initial, user, recents, diets: initialDiets, cafesOnly = false, onClose, onSubmit }: Props) {
   const [diets, setDiets] = useState(initialDiets);
   const [today] = useState(() => isoDate(new Date()));
   const [v, setV] = useState<SearchValue>(() => {
@@ -324,7 +326,7 @@ export default function SearchPanel({ initial, user, recents, diets: initialDiet
           })}
         </div>
         <button type="button" className="primary-btn" disabled={!canGo} onClick={() => submit()}>
-          <Search size={24} /> Essen finden
+          <Search size={24} /> {cafesOnly ? "Cafés finden" : "Essen finden"}
         </button>
       </footer>
     </div>

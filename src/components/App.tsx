@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { CarFront, ChevronRight, Footprints, LocateFixed, MapPin, RotateCw, Search, SlidersHorizontal, WifiOff, X, Zap } from "lucide-react";
+import { CarFront, ChevronRight, Coffee, Footprints, Leaf, LocateFixed, MapPin, RotateCw, Search, SlidersHorizontal, WifiOff, X, Zap } from "lucide-react";
 import BottomSheet, { type Detent } from "./BottomSheet";
 import FilterSheet from "./FilterSheet";
 import Logo from "./Logo";
@@ -13,7 +13,7 @@ import { UserFacingError } from "@/lib/errors";
 import { googleMapsKey } from "@/lib/google-maps";
 import { googlePlacesEnabled } from "@/lib/google-place-client";
 import { effort, sortCandidates } from "@/lib/rank";
-import { cuisineInfo, DEFAULT_SETTINGS, MAX_WALK_METERS, powerSummary, QUICK_CUISINES, sanitizeSettings, SORTS } from "@/lib/settings";
+import { cuisineInfo, DEFAULT_SETTINGS, DIETS, MAX_WALK_METERS, onlyCafesChosen, powerSummary, QUICK_CUISINES, sanitizeSettings, SORTS } from "@/lib/settings";
 import type { Candidate, ChargingStation, Cuisine, EmptyReason, FilterSettings, LatLon, PlanEvent, Place, RouteInfo, SortKey } from "@/lib/types";
 
 const MapView = dynamic(() => import("./MapView"), { ssr: false, loading: () => <div className="map" /> });
@@ -119,6 +119,8 @@ export default function App() {
         setPreview([...merged.values()]);
       }
       if (signal.aborted) return;
+      // A run without candidates must clear the places of the previous filter.
+      setPreview([...merged.values()]);
       sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), candidates: [...merged.values()] }));
     } catch {
       // The preview is a bonus; a real search reports its own errors.
@@ -335,6 +337,9 @@ export default function App() {
   const applySuggestion = (patch: Partial<FilterSettings>) => setSettings((s) => ({ ...s, ...patch }));
 
   const plugSummary = powerSummary(settings);
+  const cafesOnly = onlyCafesChosen(settings.cuisines);
+  const dietNames = settings.diets.map((d) => DIETS.find((x) => x.id === d)?.label).filter(Boolean);
+  const specialtyActive = settings.specialtyCoffee && settings.cuisines.includes("cafe");
 
   // ---------- Sheet content ----------
   let header: React.ReactNode;
@@ -486,7 +491,7 @@ export default function App() {
           >
             <Search size={20} aria-hidden="true" />
             <span>
-              Weitere Restaurants suchen
+              {cafesOnly ? "Weitere Cafés suchen" : "Weitere Restaurants suchen"}
               <small>Bis {nextWalkMeters.toLocaleString("de-DE")} m Fußweg</small>
             </span>
           </button>
@@ -507,7 +512,7 @@ export default function App() {
           <Search size={24} /> Wohin fährst du?
         </button>
         <section className="nearby-search" aria-labelledby="nearby-search-title">
-          <h2 id="nearby-search-title">Essen in der Nähe</h2>
+          <h2 id="nearby-search-title">{cafesOnly ? "Cafés in der Nähe" : "Essen in der Nähe"}</h2>
           <div className="nearby-options">
             {QUICK_CUISINES.map((id) => {
               const { label, emoji } = cuisineInfo(id);
@@ -525,7 +530,7 @@ export default function App() {
         <button
           type="button"
           className="filter-summary"
-          aria-label={`Filter ändern: ${plugSummary}, höchstens ${settings.maxDetourMinutes} Minuten zusätzliche Fahrzeit, ${settings.maxWalkMeters} Meter zu Fuß`}
+          aria-label={`Filter ändern: ${plugSummary}, höchstens ${settings.maxDetourMinutes} Minuten zusätzliche Fahrzeit, ${settings.maxWalkMeters} Meter zu Fuß${dietNames.length ? `, ${dietNames.join(", ")}` : ""}${specialtyActive ? ", nur Specialty Coffee" : ""}`}
           onClick={() => setShowFilter(true)}
         >
           <span className="filter-summary-head">
@@ -544,6 +549,16 @@ export default function App() {
             <span className="filter-pill">
               <Footprints size={15} /> {settings.maxWalkMeters}&nbsp;m
             </span>
+            {dietNames.map((name) => (
+              <span key={name} className="filter-pill">
+                <Leaf size={15} /> {name}
+              </span>
+            ))}
+            {specialtyActive && (
+              <span className="filter-pill">
+                <Coffee size={15} /> Specialty Coffee
+              </span>
+            )}
           </span>
         </button>
         {favorites.length > 0 && (
@@ -616,6 +631,7 @@ export default function App() {
           user={user}
           recents={recents}
           diets={settings.diets}
+          cafesOnly={cafesOnly}
           onClose={() => setShowSearch(false)}
           onSubmit={(v, cuisine, diets) => startSearch(v, { ...withCuisine(cuisine), diets })}
         />

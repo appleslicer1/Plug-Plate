@@ -27,6 +27,7 @@ const connectorText = (c: Candidate) =>
   c.station.connectors.map((x) => CONNECTORS.find((k) => k.id === x)?.label ?? x).join(", ");
 
 export function OpenBadge({ c }: { c: Candidate }) {
+  if (c.openState.kind === "notChecked") return null;
   const o = openLabel(c.openState);
   return <span className={`badge ${o.tone}`}>{o.text}</span>;
 }
@@ -257,7 +258,7 @@ export function DetailView({
         </li>
         <li>
           <Utensils size={20} aria-hidden="true" />
-          <span>Essen ab</span>
+          <span>{c.restaurant.cuisines.every((x) => x === "cafe") ? "Cafébesuch ab" : "Essen ab"}</span>
           <strong>{c.visitStart}</strong>
         </li>
       </ol>

@@ -27,6 +27,8 @@ function spokenOpen(s: OpenState) {
       return `schließt schon um ${spokenTime(s.closesAt)}`;
     case "closed":
       return "dann geschlossen";
+    case "notChecked":
+      return "";
     default:
       return "Öffnungszeiten unbekannt";
   }

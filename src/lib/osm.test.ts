@@ -85,12 +85,22 @@ describe("parseRestaurant", () => {
     const r = parseRestaurant({ type: "node", id: 5, lat: 1, lon: 1, tags })!;
     expect(r.cuisines.includes("regional")).toBe(regional);
   });
+
+  it.each<[Record<string, string>, boolean]>([
+    [{ amenity: "cafe", name: "Kaffee Lab" }, false],
+    [{ amenity: "cafe", name: "Kaffee Lab", craft: "coffee_roaster" }, true],
+    [{ amenity: "cafe", name: "Kaffee Lab", cuisine: "coffee_shop", microroasting: "yes" }, true],
+    [{ amenity: "cafe", name: "Specialty Coffee Berlin" }, true],
+    [{ amenity: "cafe", name: "Locals", official_name: "LOCALS Specialty Coffee" }, true],
+  ])("flags specialty coffee among cafés: %j", (tags, specialty) => {
+    expect(parseRestaurant({ type: "node", id: 6, lat: 1, lon: 1, tags })!.specialtyCoffee).toBe(specialty);
+  });
 });
 
 describe("sanitizeSettings", () => {
   it("clamps values and drops unknown options", () => {
-    const s = sanitizeSettings({ maxDetourMinutes: 99, maxWalkMeters: 40, minChargerPowerKW: 7, connectors: ["x"], cuisines: ["pizza", "bogus"] });
-    expect(s).toMatchObject({ maxDetourMinutes: 60, maxWalkMeters: 100, minChargerPowerKW: 50, connectors: ["ccs2"], cuisines: ["pizza"] });
+    const s = sanitizeSettings({ maxDetourMinutes: 99, maxWalkMeters: 40, minChargerPowerKW: 7, connectors: ["x"], cuisines: ["pizza", "bogus"], specialtyCoffee: "yes" });
+    expect(s).toMatchObject({ maxDetourMinutes: 60, maxWalkMeters: 100, minChargerPowerKW: 50, connectors: ["ccs2"], cuisines: ["pizza"], specialtyCoffee: false });
   });
 
   it("renames the old German cuisine and keeps excluded cuisines out of the chosen ones", () => {
